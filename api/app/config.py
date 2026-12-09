@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     # shortcut: fixed numbers in settings; read OpenRouter's per-call cost if prices start to move often
     llm_input_usd_per_m: float = 2.0
     llm_output_usd_per_m: float = 10.0
-    usd_idr: float = 16_500.0
+    usd_idr: float = 18_500.0
     company_name: str = ""  # named to candidates in the confirmation email, form and WhatsApp messages
     # OpenWA REST API server; empty keeps WhatsApp off (email only). Never put the token in code or chat.
     openwa_url: str = ""  # OpenWA REST API base, e.g. https://wa.example.com/api
