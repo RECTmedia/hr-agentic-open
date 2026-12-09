@@ -1,0 +1,5 @@
+# Build context is the repo root (api/Dockerfile): keep .env secrets and host-built venvs out of the image.
+**/.env
+**/.env.*
+**/.venv
+**/__pycache__

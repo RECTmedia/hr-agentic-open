@@ -1,0 +1,144 @@
+/* Paper & Highlighter tokens. Every text pair checked at >= 4.5:1 in both themes. */
+:root {
+  --paper: #F7F3EC; --card: #FFFDF9; --sunk: #F0EAE0; --line: #E6DED1;
+  --ink: #1F1D1A; --ink-2: #5E574D;
+  --teal: #1F6B5C; --teal-hover: #185649; --teal-ink: #FFFFFF; --teal-tint: #E1EFEA;
+  --mark: #FBE3B4; --mark-ink: #3D2A00;
+  --clay: #A8492A; --clay-tint: #F8E4DB;
+  --shadow: 0 12px 32px rgba(31, 29, 26, 0.14);
+  color-scheme: light;
+}
+.dark {
+  --paper: #1B1916; --card: #24211D; --sunk: #2C2924; --line: #3A352E;
+  --ink: #EDE7DD; --ink-2: #B8AFA2;
+  --teal: #5DB3A0; --teal-hover: #74C3B1; --teal-ink: #0F1F1B; --teal-tint: #1F3530;
+  --mark: #6B4A12; --mark-ink: #FBE3B4;
+  --clay: #E8957A; --clay-tint: #3A231A;
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+
+html { background: var(--paper); color: var(--ink); font-family: "Plus Jakarta Sans", system-ui, sans-serif; }
+body { margin: 0; background: var(--paper); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink-2); }
+
+a[href], button, summary, label[for], [role="button"], input[type="radio"], input[type="checkbox"] { cursor: pointer; }
+[aria-disabled="true"], button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; border-radius: 6px; }
+
+/* Icons name things; never decoration. */
+.ms { font-family: "Material Symbols Rounded"; font-weight: 400; font-style: normal; font-size: 20px; line-height: 1;
+  letter-spacing: normal; text-transform: none; display: inline-block; white-space: nowrap; direction: ltr;
+  -webkit-font-smoothing: antialiased; font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 20; flex-shrink: 0;
+  width: 1em; overflow: hidden; } /* fixed width: the ligature name never pushes layout while the font loads */
+.ms.fill { font-variation-settings: "FILL" 1, "wght" 400, "GRAD" 0, "opsz" 20; }
+.ms.sm { font-size: 16px; }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.sunk { background: var(--sunk); border-radius: 8px; }
+.rule { border-color: var(--line); }
+
+/* The identity motif: a highlighter stroke behind text the AI quotes from a CV. */
+.mark { background: linear-gradient(100deg, transparent 0.6%, var(--mark) 2%, var(--mark) 97%, transparent 99.4%);
+  color: var(--ink); padding: 0.05em 0.3em; border-radius: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.ai-label { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; line-height: 20px;
+  color: var(--mark-ink); background: var(--mark); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 8px; font-weight: 600;
+  font-size: 15px; line-height: 22px; padding: 8px 16px; min-height: 40px; border: 1px solid transparent;
+  transition: background-color .15s, border-color .15s, color .15s; text-decoration: none; white-space: nowrap; }
+.btn-primary { background: var(--teal); color: var(--teal-ink); }
+.btn-primary:hover { background: var(--teal-hover); }
+.btn-primary:active { transform: translateY(1px); }
+.btn-ghost { background: var(--card); color: var(--ink); border-color: var(--line); }
+.btn-ghost:hover { background: var(--sunk); }
+.btn-clay { background: var(--card); color: var(--clay); border-color: var(--clay); }
+.btn-clay:hover { background: var(--clay-tint); }
+.btn-text { padding: 6px 8px; min-height: 32px; font-size: 14px; color: var(--teal); background: transparent; }
+.btn-text:hover { background: var(--teal-tint); }
+.btn-text.neutral { color: var(--ink-2); }
+.btn-text.neutral:hover { background: var(--sunk); color: var(--ink); }
+.btn-text.clay { color: var(--clay); }
+.btn-text.clay:hover { background: var(--clay-tint); }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: .55; }
+.btn-primary:disabled, .btn-primary[aria-disabled="true"] { background: var(--sunk); color: var(--ink-2); opacity: 1; }
+.btn .ms { font-size: 20px; }
+@media (max-width: 639px) { .btn { min-height: 44px; } }
+
+.chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; line-height: 18px;
+  border-radius: 999px; padding: 1px 9px; background: var(--sunk); color: var(--ink-2); white-space: nowrap; }
+.chip-teal { background: var(--teal-tint); color: var(--teal); }
+.chip-clay { background: var(--clay-tint); color: var(--clay); }
+.chip-mark { background: var(--mark); color: var(--mark-ink); }
+/* Bigger chip for counts and card status. */
+.chip-lg { font-size: 13px; line-height: 20px; padding: 4px 12px; }
+.chip-lg .ms { font-size: 16px; }
+.text-teal { color: var(--teal); }
+.text-clay { color: var(--clay); }
+.bg-teal-tint { background: var(--teal-tint); }
+.bg-clay-tint { background: var(--clay-tint); }
+
+.field { width: 100%; box-sizing: border-box; background: var(--card); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 8px; padding: 10px 14px; font: inherit; font-size: 16px; min-height: 44px; }
+.field[readonly] { background: var(--sunk); }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--teal); }
+.field:hover { border-color: var(--ink-2); }
+label { font-weight: 600; font-size: 13px; }
+
+.bar { height: 6px; border-radius: 999px; background: var(--sunk); overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--teal); border-radius: 999px; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Stitch redesign (Dec 2026), additions only. */
+/* "?" beside a title: the explanation lives in title + aria-label. */
+.help { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 999px; background: var(--sunk);
+  color: var(--ink-2); font-size: 12px; font-weight: 700; line-height: 1; cursor: help; flex-shrink: 0; }
+/* Square icon tile in front of a card or product name. */
+.icon-tile { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; flex-shrink: 0;
+  background: var(--mark); color: var(--mark-ink); }
+.bg-mark { background: var(--mark); color: var(--mark-ink); }
+
+/* Agent HR replies (components/assistant/markdown.tsx): reading text, not UI. */
+.md { font-size: 16px; line-height: 1.7; overflow-wrap: anywhere; }
+.md > * + * { margin-top: 0.75em; }
+.md h3 { font-size: 17px; font-weight: 700; line-height: 1.4; margin-top: 1.25em; }
+.md h4 { font-size: 16px; font-weight: 700; margin-top: 1em; }
+.md > :first-child { margin-top: 0; }
+.md strong { font-weight: 700; }
+.md ul, .md ol { padding-left: 1.4em; }
+.md ul { list-style: disc; }
+.md ol { list-style: decimal; }
+.md li + li { margin-top: 0.3em; }
+.md li::marker { color: var(--ink-2); }
+.md li > ul, .md li > ol { margin-top: 0.3em; }
+.md a { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; }
+.md code { background: var(--sunk); border-radius: 4px; padding: 0.1em 0.35em; font-size: 0.92em; }
+.md pre { background: var(--sunk); border-radius: 8px; padding: 12px; overflow-x: auto; }
+.md pre code { background: none; padding: 0; }
+.md blockquote { border-left: 3px solid var(--line); padding-left: 12px; color: var(--ink-2); }
+.md hr { border: 0; border-top: 1px solid var(--line); }
+.md-table { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+.md table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+.md th { background: var(--sunk); text-align: left; font-weight: 600; }
+.md th, .md td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.md tr:last-child td { border-bottom: 0; }
+
+/* The chat composer: no outline around the text box; the whole box's border turns teal while it has focus. */
+.composer:focus-within { border-color: var(--teal); }
+/* The conversation's keyboard-scroll focus frame sits inside the panel, square, instead of hugging its edges. */
+.chat-scroll:focus-visible { outline-offset: -2px; border-radius: 0; }
+
+/* Agent HR thinking (chat-panel.tsx Thinking): three dots rising in turn; still when less motion is asked for. */
+.thinking-dots { display: inline-flex; gap: 4px; }
+.thinking-dots span { width: 7px; height: 7px; border-radius: 999px; background: var(--teal); opacity: .35;
+  animation: thinking 1.2s ease-in-out infinite; }
+.thinking-dots span:nth-child(2) { animation-delay: .15s; }
+.thinking-dots span:nth-child(3) { animation-delay: .3s; }
+@keyframes thinking { 0%, 80%, 100% { opacity: .35; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .thinking-dots span { animation: none; opacity: .7; } }
+
+/* A chip asked to wrap (long text, e.g. the brief's "Mengecek kekurangan: …") wraps inside its card. The utility
+   whitespace-normal alone loses to .chip's nowrap above, which is unlayered. */
+.chip.whitespace-normal { white-space: normal; overflow-wrap: anywhere; border-radius: 10px; }

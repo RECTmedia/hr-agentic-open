@@ -1,0 +1,64 @@
+# Aplikasi Rekrutmen HR versi online.
+# Salin .env.example menjadi .env, lengkapi nilainya (lihat docs/panduan-online.md), lalu jalankan:
+#   podman compose up -d   (menjalankan aplikasi atau mengambil image terbaru dari GHCR)
+#   podman compose down    (menghentikan aplikasi)
+name: hr-online
+
+services:
+  api:
+    image: ghcr.io/rectmedia/hr-agentic-api:latest
+    pull_policy: always
+    restart: always
+    # Waits for Supabase, creates the tables and HR login, then starts the API.
+    command: ["python", "scripts/workshop_start.py"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?fill in DATABASE_URL in .env}
+      SUPABASE_URL: ${SUPABASE_URL:?fill in SUPABASE_URL in .env}
+      SUPABASE_SERVICE_KEY: ${SUPABASE_SERVICE_KEY:?fill in SUPABASE_SERVICE_KEY in .env}
+      WEB_ORIGIN: ${WEB_ORIGIN:?fill in WEB_ORIGIN in .env}
+      WORKSHOP_HR_EMAIL: ${WORKSHOP_HR_EMAIL:?fill in WORKSHOP_HR_EMAIL in .env}
+      WORKSHOP_HR_PASSWORD: ${WORKSHOP_HR_PASSWORD:?fill in WORKSHOP_HR_PASSWORD in .env}
+      COMPANY_NAME: "${COMPANY_NAME-Perusahaan Latihan}"
+      WORKSHOP_SEED_HR: "true"
+      DAILY_RERUN: "true"
+      MCP_CV_URL: http://mcp-cv:8000/mcp
+      MCP_CV_TOKEN: &cv-token workshop-pod-internal-cv-portal-token-0001
+      MCP_CV_EMAIL: ${MCP_CV_EMAIL:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: "${EMAIL_FROM-Rekrutmen <onboarding@resend.dev>}"
+      EMAIL_REDIRECT_TO: ${EMAIL_REDIRECT_TO:-}
+      RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
+      CALCOM_WEBHOOK_SECRET: ${CALCOM_WEBHOOK_SECRET:-}
+      OPENWA_URL: ${OPENWA_URL:-}
+      OPENWA_API_KEY: ${OPENWA_API_KEY:-}
+      OPENWA_SESSION: ${OPENWA_SESSION:-}
+      WHATSAPP_WEBHOOK_SECRET: ${WHATSAPP_WEBHOOK_SECRET:-}
+      WHATSAPP_ALLOWED_NUMBERS: ${WHATSAPP_ALLOWED_NUMBERS:-}
+      WHATSAPP_ALLOW_ALL_NUMBERS: ${WHATSAPP_ALLOW_ALL_NUMBERS:-false}
+
+  web:
+    image: ghcr.io/rectmedia/hr-agentic-web:latest
+    pull_policy: always
+    restart: always
+    environment:
+      HOSTNAME: 0.0.0.0
+      SUPABASE_URL: ${SUPABASE_URL:?fill in SUPABASE_URL in .env}
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?fill in SUPABASE_ANON_KEY in .env}
+      API_URL: ${API_URL:?fill in API_URL in .env}
+
+  mcp-cv:
+    image: ghcr.io/rectmedia/hr-agentic-mcp-cv:latest
+    pull_policy: always
+    restart: always
+    environment:
+      MCP_BEARER_TOKEN: *cv-token
+      PUBLIC_HOST: mcp-cv:8000
+      MCP_CV_EMAIL: ${MCP_CV_EMAIL:-}
+
+  cloudflared:
+    image: docker.io/cloudflare/cloudflared:latest
+    restart: always
+    # Origins in Cloudflare use the Compose service names: web:3000 and api:8000.
+    command: ["tunnel", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?fill in TUNNEL_TOKEN in .env}

@@ -1,0 +1,26 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Node / Next.js
+node_modules/
+.next/
+tsconfig.tsbuildinfo
+
+# Secrets (keep the examples)
+.env
+.env.*
+!.env.example
+*-webhooks.csv
+*-tunnels.csv
+
+# Real CVs for the quality gate never go in git
+eval/cvs/
+eval/labels.csv
+
+# Local scratch & OS
+.superpowers/
+.DS_Store

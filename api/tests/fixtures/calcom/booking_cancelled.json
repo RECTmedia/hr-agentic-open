@@ -1,0 +1,40 @@
+{
+  "triggerEvent": "BOOKING_CANCELLED",
+  "createdAt": "2026-12-05T08:00:00.000Z",
+  "payload": {
+    "type": "Interview",
+    "title": "Interview between Rina Hartono and Ani Putri",
+    "startTime": "2026-12-10T03:00:00Z",
+    "endTime": "2026-12-10T03:30:00Z",
+    "organizer": {
+      "name": "Rina Hartono",
+      "email": "rina@example.com",
+      "timeZone": "Asia/Jakarta"
+    },
+    "attendees": [
+      {
+        "name": "Ani Putri",
+        "email": "ani@example.com",
+        "timeZone": "Asia/Jakarta"
+      }
+    ],
+    "location": "https://app.cal.com/video/abc123",
+    "metadata": {
+      "videoCallUrl": "https://app.cal.com/video/abc123",
+      "application_id": "APPLICATION_ID",
+      "kind": "interview"
+    },
+    "responses": {
+      "name": {
+        "label": "your_name",
+        "value": "Ani Putri"
+      },
+      "email": {
+        "label": "email_address",
+        "value": "ani@example.com"
+      }
+    },
+    "uid": "bk-original-111",
+    "cancellationReason": "Schedule conflict"
+  }
+}

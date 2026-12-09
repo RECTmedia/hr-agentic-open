@@ -1,0 +1,252 @@
+# The HR app (api, web, mcp-cv) with a self-hosted Supabase, on one host. See deploy/README.md.
+#   cd deploy && cp .env.example .env   then fill it in (README: "Keys")
+#   docker compose up -d
+# The Supabase services follow Supabase's official self-hosting compose (supabase/supabase docker/, Kong gateway,
+# @9140cc7), trimmed to what the app uses: Postgres, Auth, PostgREST, Realtime, Storage, Kong. No Studio, Edge
+# Functions, analytics or pooler.
+
+name: hr-agentic
+
+x-supabase-db-url: &db-url postgres://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
+
+services:
+  api:
+    image: ghcr.io/rectmedia/hr-agentic-api:${IMAGE_TAG:-latest}
+    build: { context: .., dockerfile: api/Dockerfile }
+    restart: unless-stopped
+    # Optional app settings (OPENROUTER_API_KEY, RESEND_API_KEY, OPENWA_*, …) come straight from .env.
+    env_file: .env
+    environment:
+      DATABASE_URL: *db-url
+      # Public on purpose: the API hands out signed CV links built from this address.
+      SUPABASE_URL: ${SUPABASE_PUBLIC_URL}
+      SUPABASE_SERVICE_KEY: ${SERVICE_ROLE_KEY}
+      WEB_ORIGIN: ${WEB_PUBLIC_URL}
+      MCP_CV_URL: http://mcp-cv:8000/mcp
+      MCP_CV_TOKEN: ${MCP_BEARER_TOKEN}
+      MCP_CV_EMAIL: ${MCP_CV_EMAIL:-}
+    extra_hosts: ["host.docker.internal:host-gateway"]  # local runs: the public URLs point at the host
+    ports: ["${API_PORT:-8100}:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      db: { condition: service_healthy }
+      auth: { condition: service_healthy }
+      storage: { condition: service_healthy }  # migration 1 adds the cvs bucket to storage.buckets
+      kong: { condition: service_healthy }
+
+  web:
+    image: ghcr.io/rectmedia/hr-agentic-web:${IMAGE_TAG:-latest}
+    # NEXT_PUBLIC_* are baked in by a local build (docker compose build web).
+    build:
+      context: ../web
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${SUPABASE_PUBLIC_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${ANON_KEY}
+        NEXT_PUBLIC_API_URL: ${API_PUBLIC_URL}
+        NEXT_PUBLIC_DEMO_STOP_AT_INTERVIEW: ${DEMO_STOP_AT_INTERVIEW:-false}
+    restart: unless-stopped
+    # The GHCR image has placeholders instead (deploy/publish.sh); web/docker-entrypoint.sh swaps these in at start.
+    environment:
+      SUPABASE_URL: ${SUPABASE_PUBLIC_URL}
+      SUPABASE_ANON_KEY: ${ANON_KEY}
+      API_URL: ${API_PUBLIC_URL}
+    extra_hosts: ["host.docker.internal:host-gateway"]  # its server side calls the same public URLs
+    ports: ["${WEB_PORT:-3100}:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+
+  mcp-cv:
+    image: ghcr.io/rectmedia/hr-agentic-mcp-cv:${IMAGE_TAG:-latest}
+    build: ../mcp-cv
+    restart: unless-stopped
+    environment:
+      MCP_BEARER_TOKEN: ${MCP_BEARER_TOKEN}
+      PUBLIC_HOST: mcp-cv:8000  # the MCP SDK rejects other Host headers; the API calls it on this name
+      MCP_CV_EMAIL: ${MCP_CV_EMAIL:-}
+
+  # --- Supabase -------------------------------------------------------------------------------------------------
+
+  kong:
+    image: kong/kong:3.9.5
+    restart: unless-stopped
+    ports: ["${KONG_HTTP_PORT:-8200}:8000/tcp"]
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - ./supabase/kong.yml:/home/kong/temp.yml:ro,z
+      - ./supabase/kong-entrypoint.sh:/home/kong/kong-entrypoint.sh:ro,z
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /usr/local/kong/kong.yml
+      KONG_ROUTER_FLAVOR: expressions
+      KONG_DNS_ORDER: LAST,A,CNAME
+      KONG_DNS_NOT_FOUND_TTL: 1
+      KONG_DNS_VALID_TTL: 5
+      KONG_PLUGINS: request-transformer,cors,key-auth,acl,basic-auth,request-termination,ip-restriction,post-function
+      KONG_NGINX_PROXY_PROXY_BUFFER_SIZE: 160k
+      KONG_NGINX_PROXY_PROXY_BUFFERS: 64 160k
+      KONG_PROXY_ACCESS_LOG: /dev/stdout combined
+      SUPABASE_ANON_KEY: ${ANON_KEY}
+      SUPABASE_SERVICE_KEY: ${SERVICE_ROLE_KEY}
+    entrypoint: ["/bin/sh", "/home/kong/kong-entrypoint.sh"]
+
+  auth:
+    image: supabase/gotrue:v2.199.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9999/health"]
+      timeout: 5s
+      interval: 5s
+      retries: 3
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      API_EXTERNAL_URL: ${SUPABASE_PUBLIC_URL}/auth/v1
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      GOTRUE_DB_MAX_POOL_SIZE: 10
+      GOTRUE_DB_MAX_IDLE_POOL_SIZE: 10
+      GOTRUE_SITE_URL: ${WEB_PUBLIC_URL}
+      GOTRUE_URI_ALLOW_LIST: ${WEB_PUBLIC_URL}/**
+      GOTRUE_DISABLE_SIGNUP: "true"  # staff accounts are made with api/scripts/create_user.py
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: ${JWT_EXPIRY:-3600}
+      GOTRUE_JWT_SECRET: ${JWT_SECRET}
+      GOTRUE_JWT_ISSUER: ${SUPABASE_PUBLIC_URL}/auth/v1
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+
+  rest:
+    image: postgrest/postgrest:v14.18
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "postgrest", "--ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public,graphql_public
+      PGRST_DB_MAX_ROWS: 1000
+      PGRST_DB_EXTRA_SEARCH_PATH: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_ADMIN_SERVER_PORT: 3001
+      PGRST_ADMIN_SERVER_HOST: localhost
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      PGRST_APP_SETTINGS_JWT_EXP: ${JWT_EXPIRY:-3600}
+    command: ["postgrest"]
+
+  realtime:
+    image: supabase/realtime:v2.177.1
+    restart: unless-stopped
+    networks:
+      default:
+        # Realtime takes the tenant id from the host name; kong.yml calls it on this name.
+        aliases: [realtime-dev.supabase-realtime]
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sSfL --head -o /dev/null -H \"Authorization: Bearer ${ANON_KEY}\" http://localhost:4000/api/tenants/realtime-dev/health"]
+      timeout: 5s
+      interval: 30s
+      retries: 3
+      start_period: 10s
+    environment:
+      PORT: 4000
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: supabase_admin
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: postgres
+      DB_AFTER_CONNECT_QUERY: "SET search_path TO _realtime"
+      DB_ENC_KEY: ${REALTIME_DB_ENC_KEY}
+      API_JWT_SECRET: ${JWT_SECRET}
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE}
+      METRICS_JWT_SECRET: ${JWT_SECRET}
+      ERL_AFLAGS: -proto_dist inet_tcp
+      GEN_RPC_SOCKET_IP: 127.0.0.1
+      CLUSTER_STRATEGIES: ""
+      RLIMIT_NOFILE: "10000"
+      APP_NAME: realtime
+      SEED_SELF_HOST: "true"
+      RUN_JANITOR: "true"
+      DISABLE_HEALTHCHECK_LOGGING: "true"
+    volumes:
+      - ./supabase/realtime-entrypoint.sh:/docker-entrypoint.sh:ro,z
+    entrypoint: ["/bin/sh", "/docker-entrypoint.sh"]
+    command: ["/app/bin/server"]
+
+  storage:
+    image: supabase/storage-api:v1.98.7
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+      rest: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://storage:5000/status"]
+      timeout: 5s
+      interval: 5s
+      retries: 3
+      start_period: 10s
+    environment:
+      ANON_KEY: ${ANON_KEY}
+      SERVICE_KEY: ${SERVICE_ROLE_KEY}
+      AUTH_JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      STORAGE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
+      REQUEST_ALLOW_X_FORWARDED_PATH: "true"
+      FILE_SIZE_LIMIT: 52428800
+      UPLOAD_SIGNED_URL_EXPIRATION_TIME: 7200
+      STORAGE_BACKEND: file
+      GLOBAL_S3_BUCKET: stub
+      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+      TENANT_ID: stub
+      REGION: stub
+      ENABLE_IMAGE_TRANSFORMATION: "false"
+    volumes:
+      - storage-data:/var/lib/storage
+
+  db:
+    image: supabase/postgres:17.6.1.136
+    restart: unless-stopped
+    volumes:
+      - ./supabase/db/realtime.sql:/docker-entrypoint-initdb.d/migrations/99-realtime.sql:Z
+      - ./supabase/db/webhooks.sql:/docker-entrypoint-initdb.d/init-scripts/98-webhooks.sql:Z  # creates a role roles.sql sets
+      - ./supabase/db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:Z
+      - ./supabase/db/jwt.sql:/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql:Z
+      - db-data:/var/lib/postgresql/data
+      - db-config:/etc/postgresql-custom
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      PGPORT: 5432
+      POSTGRES_PORT: 5432
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: postgres
+      POSTGRES_DB: postgres
+      JWT_EXP: ${JWT_EXPIRY:-3600}
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "log_min_messages=fatal"]
+
+volumes:
+  db-data:
+  db-config:
+  storage-data:
