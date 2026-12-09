@@ -1,11 +1,15 @@
 """The one door to WhatsApp. Nothing else calls the provider, so OpenWA can be swapped for the
 WhatsApp Business Platform (pilot) here alone. Messages in both directions are kept in whatsapp_messages."""
+import asyncio
 import hashlib
 import hmac
 import logging
+import random
 import re
+import time
 from functools import cache
 from urllib.parse import quote
+from weakref import WeakKeyDictionary
 
 import httpx
 
@@ -139,13 +143,42 @@ async def session_status() -> dict:
     return await _request("GET", f"/sessions/{session_id()}")
 
 
+_JITTER_MAX_MS = 2000
+_send_locks: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
+_last_send_at: float | None = None
+_clock = time.monotonic
+_sleep = asyncio.sleep
+
+
+def _jitter_ms() -> float:
+    return random.uniform(0, _JITTER_MAX_MS)
+
+
+def _send_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    lock = _send_locks.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _send_locks[loop] = lock
+    return lock
+
+
 async def send_text(phone_e164: str, text: str, application_id: str | None = None, stop_ack: bool = False,
                     sent_by: str | None = None) -> None:
     """Raises WhatsAppError when WhatsApp is off, the candidate said STOP, or the provider refused.
     stop_ack: the one reply that confirms a STOP may still go out."""
+    global _last_send_at
     if not configured():
         raise WhatsAppError("WhatsApp belum dikonfigurasi")
     if not stop_ack and await db.opted_out(phone_e164):
         raise WhatsAppError("Kandidat sudah membalas STOP")
-    await _transport(phone_e164, text)
+    async with _send_lock():
+        delay_ms = settings.whatsapp_delay_between_messages_ms
+        if delay_ms > 0 and _last_send_at is not None:
+            target_s = (delay_ms + _jitter_ms()) / 1000.0
+            remaining = target_s - (_clock() - _last_send_at)
+            if remaining > 0:
+                await _sleep(remaining)
+        await _transport(phone_e164, text)
+        _last_send_at = _clock()
     await db.log_whatsapp("out", phone_e164, text, application_id, sent_by=sent_by)

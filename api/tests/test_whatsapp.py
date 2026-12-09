@@ -328,3 +328,36 @@ def test_the_chat_agent_writes_start_dates_as_dates():
     from datetime import datetime, timezone
     assert candidate_chat._today(datetime(2026, 12, 5, 18, 0, tzinfo=timezone.utc)) == "6 Desember 2026"  # WIB is +7
     assert "{today}" in candidate_chat.PROMPT and "bulan depan" in candidate_chat.PROMPT
+
+
+async def test_send_text_paces_back_to_back_messages_with_delay_and_jitter(client, wa, monkeypatch):
+    now = [100.0]
+    slept = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(round(seconds, 3))
+        now[0] += seconds
+
+    monkeypatch.setattr(settings, "whatsapp_delay_between_messages_ms", 3000)
+    monkeypatch.setattr(whatsapp, "_clock", lambda: now[0])
+    monkeypatch.setattr(whatsapp, "_sleep", fake_sleep)
+    monkeypatch.setattr(whatsapp, "_jitter_ms", lambda: 1200.0)
+
+    await whatsapp.send_text(NUMBER, "Pesan 1")  # first message sends immediately
+    assert slept == []
+
+    now[0] += 0.5  # 0.5s elapsed; target is 3.0 + 1.2 = 4.2s -> sleeps 3.7s
+    await whatsapp.send_text(NUMBER, "Pesan 2")
+    assert slept == [3.7]
+
+    now[0] += 10.0  # already waited longer than delay + jitter -> no extra sleep
+    await whatsapp.send_text(NUMBER, "Pesan 3")
+    assert slept == [3.7]
+    assert [m[1] for m in wa] == ["Pesan 1", "Pesan 2", "Pesan 3"]
+
+
+@pytest.mark.parametrize("raw, expected", [("", 3000), ("  ", 3000), ("0", 0), ("4500", 4500), ("-100", 0)])
+def test_delay_between_messages_setting_defaults_and_clamps(raw, expected):
+    from app.config import Settings
+    s = Settings(database_url="x", supabase_url="x", supabase_service_key="x", whatsapp_delay_between_messages_ms=raw)
+    assert s.whatsapp_delay_between_messages_ms == expected

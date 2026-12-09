@@ -97,6 +97,9 @@ def no_real_email(monkeypatch):
     monkeypatch.setattr(settings, "openwa_url", "")  # api/.env may turn WhatsApp on; tests that need it set it themselves
     monkeypatch.setattr(settings, "whatsapp_allowed_numbers", "")  # the webhook's sender filter: as an empty .env has it
     monkeypatch.setattr(settings, "whatsapp_allow_all_numbers", False)
+    monkeypatch.setattr(settings, "whatsapp_delay_between_messages_ms", 0)  # pacing has its own unit tests
+    import app.whatsapp as whatsapp_mod
+    monkeypatch.setattr(whatsapp_mod, "_last_send_at", None)
     monkeypatch.setattr(settings, "mcp_cv_url", "")  # api/.env may point at a real CV portal
     monkeypatch.setattr(settings, "mcp_cv_email", "")
     monkeypatch.setattr(settings, "email_reply_to", "")

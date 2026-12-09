@@ -49,6 +49,8 @@ class Settings(BaseSettings):
     # Empty: no inbound message is processed, unless WHATSAPP_ALLOW_ALL_NUMBERS is true.
     whatsapp_allowed_numbers: str = ""
     whatsapp_allow_all_numbers: bool = False
+    # Pacing between outbound WhatsApp messages (ms) + 0-2000 ms random jitter; 0 disables delay.
+    whatsapp_delay_between_messages_ms: int = 3000
     public_apply_daily_limit: int = 150  # /karir applications per WIB day; each costs one AI screening
     public_apply_per_minute: int = 20  # blunts a bot; a room of people behind one Wi-Fi stays well under it
     mcp_cv_url: str = ""  # the CV portal's MCP address; Pengaturan in the app overrides it
@@ -72,6 +74,18 @@ class Settings(BaseSettings):
     def _blank_is_false(cls, value):
         # Compose passes an unset variable as "", which would otherwise stop the API at start: unset means the default
         return False if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("whatsapp_delay_between_messages_ms", mode="before")
+    @classmethod
+    def _blank_delay_is_default(cls, value):
+        if isinstance(value, str) and not value.strip():
+            return 3000
+        return value
+
+    @field_validator("whatsapp_delay_between_messages_ms")
+    @classmethod
+    def _non_negative_delay(cls, value: int) -> int:
+        return max(0, value)
 
 
 settings = Settings()
