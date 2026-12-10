@@ -104,12 +104,18 @@ export function ChatWidget() {
     signOut();
   });
 
-  const send = () => run(async () => {
-    const body = text.trim();
-    if (!body) return;
+  const sending = useRef(false);  // state lags a fast second Enter; a ref doesn't
+  const send = () => {
+    if (sending.current || !text.trim()) return;
+    sending.current = true;
+    return run(async () => {
+      try { await post(text.trim()); } finally { sending.current = false; }
+    });
+  };
+  const post = async (body: string) => {
     await call("/karir/chat", { method: "POST", body: JSON.stringify({ text: body }) }, token);
     setText(""); await poll();
-  });
+  };
 
   const sendCv = (f: File) => run(async () => {
     if (!CV_TYPES.includes(f.type)) throw new Error("CV harus berupa PDF atau foto (JPG, PNG, WEBP).");

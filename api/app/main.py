@@ -982,8 +982,7 @@ async def hr_hand_back(application_id: UUID, _: User = Depends(require_hr)):
         # the candidate's last message still unanswered: the agent answers it now, not only their next one
         last = await db.last_message_of(str(application["candidate_id"]))
         if last and last["direction"] == "in":
-            ch = (candidate_chat.whatsapp_channel(last["phone_e164"]) if last["channel"] == "whatsapp"
-                  else candidate_chat.email_channel(last["email"], last["subject"], last["external_id"]))
+            ch = candidate_chat.channel_for(last)
             task = asyncio.create_task(_answer_waiting(ch, last["body"]))
             _background.add(task)
             task.add_done_callback(_background.discard)
@@ -1422,6 +1421,7 @@ async def send_reminders(request: Request):
     try:  # housekeeping must never cost this hour's reminders
         await db.purge_unmatched()  # messages from people with no application go after 30 days
         await chat_apply.purge()  # CVs sent by chat that no application used go after 7 days
+        await karir_chat.purge_expired()  # /karir logins and codes past their expiry
     except Exception as e:
         log.error("Purge of unmatched messages failed: %s", type(e).__name__)
     try:  # A: bookings whose webhook never reached us at all, straight from Cal.com
@@ -1483,8 +1483,7 @@ async def hr_conversations(in_hours: bool) -> None:
     if not in_hours:  # the agent starts nothing at night; the 12-hour answer waits until 08.00 WIB
         return
     for due in await db.hr_fallbacks_due():
-        ch = (candidate_chat.whatsapp_channel(due["phone_e164"]) if due["channel"] == "whatsapp"
-              else candidate_chat.email_channel(due["email"], due["subject"], due["external_id"]))
+        ch = candidate_chat.channel_for(due)
         await db.agent_answered_for_hr(due["id"])  # first: a failing answer is not retried every hour
         try:
             await candidate_chat.converse(ch, due["body"], None, hr_fallback=True)

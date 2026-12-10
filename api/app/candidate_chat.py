@@ -355,14 +355,24 @@ def email_channel(address: str, subject: str | None, message_id: str | None) -> 
 
 def web_channel(address: str) -> Channel:
     """The /karir chat (11 Dec 2026): the email conversation of the logged-in address, answered on the page, never
-    mailed. Name "chat web": channel_code stays "email", so CV bank, HR takeover and history are the email ones."""
+    mailed. Any name but "WhatsApp" keeps channel_code at "email", so CV bank, HR takeover and history are the email ones."""
     async def say(text: str, app_id: str | None, stop_ack: bool = False) -> None:
         if not stop_ack and await db.email_opted_out(address):
             raise RuntimeError("opted out")
         await db.log_email("out", address, text, app_id, via="web")
 
-    return replace(email_channel(address, None, None), name="chat web", say=say,
+    # the name reads in replies like "Kami akan mengabari lewat {name} ini": updates come by email and show here
+    return replace(email_channel(address, None, None), name="email dan chat", say=say,
                    say_stop=lambda text: say(text, None, stop_ack=True))
+
+
+def channel_for(last: dict) -> Channel:
+    """The channel of a stored last message (db.last_message_of, db.hr_fallbacks_due): answer where they wrote."""
+    if last["channel"] == "whatsapp":
+        return whatsapp_channel(last["phone_e164"])
+    if last["channel"] == "web":
+        return web_channel(last["email"])
+    return email_channel(last["email"], last["subject"], last["external_id"])
 
 
 async def _reply(ch: Channel, text: str, application_id: str | None) -> None:

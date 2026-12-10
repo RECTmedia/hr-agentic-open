@@ -304,7 +304,7 @@ async def hr_fallbacks_due() -> list[dict]:
             last = await (await conn.execute(
                 "select * from ((select 'whatsapp' as channel, body, null::text as subject, null::text as external_id, at "
                 "from whatsapp_messages where direction = 'in' and %(phone)s::text is not null and phone_e164 = %(phone)s) "
-                "union all (select 'email', body, subject, external_id, at from email_messages where direction = 'in' "
+                "union all (select via, body, subject, external_id, at from email_messages where direction = 'in' "
                 "and %(email)s::text is not null and address = %(email)s)) m order by at desc limit 1",
                 {"phone": r["phone_e164"], "email": r["email"]})).fetchone()
             if last:
@@ -823,7 +823,8 @@ _HR_MARK = "case when sent_by = 'hr' then '[Tim HR] ' || body else body end as b
 
 
 async def last_message_of(candidate_id: str) -> dict | None:
-    """The candidate's latest message either way (WhatsApp or email): channel, direction, text, email subject and id."""
+    """The candidate's latest message either way: channel ("whatsapp", "email" or "web"), direction, text, email
+    subject and id."""
     async with pool.connection() as conn:
         c = await (await conn.execute("select phone_e164, lower(email) as email from candidates where id = %s", (candidate_id,))).fetchone()
         if not c:
@@ -831,7 +832,7 @@ async def last_message_of(candidate_id: str) -> dict | None:
         row = await (await conn.execute(
             "select * from ((select 'whatsapp' as channel, direction, body, null::text as subject, null::text as external_id, at "
             "from whatsapp_messages where %(phone)s::text is not null and phone_e164 = %(phone)s) "
-            "union all (select 'email', direction, body, subject, external_id, at from email_messages "
+            "union all (select via, direction, body, subject, external_id, at from email_messages "
             "where %(email)s::text is not null and address = %(email)s)) m order by at desc limit 1",
             {"phone": c["phone_e164"], "email": c["email"]})).fetchone()
         return {**row, "phone_e164": c["phone_e164"], "email": c["email"]} if row else None

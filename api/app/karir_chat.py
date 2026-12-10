@@ -12,7 +12,7 @@ from functools import partial
 from uuid import uuid4
 
 from email_validator import EmailNotValidError, validate_email
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 
 from app import candidate_chat, db, email
@@ -101,6 +101,13 @@ async def candidate_email(authorization: str | None = Header(None)) -> str:
     return row["email"]
 
 
+async def purge_expired() -> None:
+    """Hourly: expired sessions and codes are only clutter (they no longer log anyone in)."""
+    async with db.pool.connection() as conn:
+        await conn.execute("delete from candidate_sessions where expires_at < now()")
+        await conn.execute("delete from candidate_login_codes where expires_at < now()")
+
+
 @router.post("/auth/code")
 async def send_code(body: EmailIn):
     if not (settings.smtp_host or settings.resend_api_key):
@@ -163,16 +170,17 @@ async def _password_ok(address: str, password: str) -> bool:
     async with db.pool.connection() as conn:
         row = await (await conn.execute(
             "update candidate_passwords set "
-            "fails = case when locked_until <= now() then 1 else fails + 1 end, "
+            "fails = case when locked_until <= now() or failed_at < now() - %(lock)s then 1 else fails + 1 end, "
             "locked_until = case when locked_until <= now() then null "
-            "when fails + 1 >= %s then now() + %s else locked_until end "
-            "where email = %s and (locked_until is null or locked_until <= now()) returning password_hash",
-            (PASSWORD_FAILS, LOCK, address))).fetchone()
+            "when failed_at >= now() - %(lock)s and fails + 1 >= %(max)s then now() + %(lock)s else locked_until end, "
+            "failed_at = now() "  # cleared again on success
+            "where email = %(email)s and (locked_until is null or locked_until <= now()) returning password_hash",
+            {"max": PASSWORD_FAILS, "lock": LOCK, "email": address})).fetchone()
     # scrypt takes tens of ms: off the event loop, or one guesser stalls every request
     ok = await asyncio.to_thread(check_password, password, row["password_hash"] if row else _DUMMY) and row is not None
     if ok:
         async with db.pool.connection() as conn:
-            await conn.execute("update candidate_passwords set fails = 0, locked_until = null where email = %s", (address,))
+            await conn.execute("update candidate_passwords set fails = 0, locked_until = null, failed_at = null where email = %s", (address,))
     return ok
 
 
@@ -190,8 +198,11 @@ async def login(body: LoginIn):
 
 
 @router.post("/auth/password")
-async def set_password(body: PasswordIn, address: str = Depends(candidate_email)):
+async def set_password(body: PasswordIn, authorization: str | None = Header(None), address: str = Depends(candidate_email)):
+    """Sets or replaces the password; every other session of this email ends (a lost phone stays logged in otherwise)."""
     async with db.pool.connection() as conn:
+        await conn.execute("delete from candidate_sessions where email = %s and token_hash <> %s",
+                           (address, _sha((authorization or "").partition(" ")[2])))
         await conn.execute(
             "insert into candidate_passwords (email, password_hash) values (%s, %s) on conflict (email) do update set "
             "password_hash = excluded.password_hash, fails = 0, locked_until = null, updated_at = now()",
@@ -208,7 +219,7 @@ async def logout(authorization: str | None = Header(None), _: str = Depends(cand
 
 
 @router.get("/chat")
-async def messages(after: int = 0, address: str = Depends(candidate_email)):
+async def messages(after: int = Query(0, ge=0, le=2**63 - 1), address: str = Depends(candidate_email)):
     return {"email": address, "messages": await db.karir_messages(address, after)}
 
 

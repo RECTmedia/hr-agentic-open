@@ -281,3 +281,66 @@ async def test_a_waiting_candidate_message_is_filed_under_the_application(client
         row = await (await conn.execute("select application_id::text from email_messages where direction = 'in' "
                                         "and body = 'Minat kak'")).fetchone()
     assert row["application_id"] == app_id  # not in "Pesan belum dikenali"
+
+
+async def test_a_web_only_conversation_is_answered_on_the_web(client, codes):
+    """Hand-back and the hourly HR fallback rebuild the channel from the last message: a web message stays on the web."""
+    from app import candidate_chat, db
+
+    async with db.pool.connection() as conn:
+        cid = (await (await conn.execute("insert into candidates (email) values ('sari@example.org') returning id::text")).fetchone())["id"]
+    await db.log_email("in", "sari@example.org", "halo", external_id="web:1", via="web")
+    last = await db.last_message_of(cid)
+    assert last["channel"] == "web"
+    ch = candidate_chat.channel_for(last)
+    await ch.say("Balasan", None)
+    assert len(codes) == 0  # stored for the chat, never mailed
+    assert (await _rows())[-1]["via"] == "web"
+
+
+async def test_old_password_failures_expire(client, codes):
+    from app import db
+
+    auth = await _login(client, codes)
+    await client.post("/karir/auth/password", json={"password": "rahasia123"}, headers=auth)
+    for _ in range(4):
+        await client.post("/karir/auth/login", json={"email": "sari@example.org", "password": "salah12345"})
+    async with db.pool.connection() as conn:  # those four typos were 20 minutes ago
+        await conn.execute("update candidate_passwords set failed_at = now() - interval '20 minutes'")
+    await client.post("/karir/auth/login", json={"email": "sari@example.org", "password": "salah12345"})
+    assert (await client.post("/karir/auth/login", json={"email": "sari@example.org", "password": "rahasia123"})).status_code == 200
+
+
+async def test_a_huge_after_is_422_not_500(client, codes):
+    auth = await _login(client, codes)
+    assert (await client.get("/karir/chat?after=99999999999999999999", headers=auth)).status_code == 422
+
+
+async def test_setting_a_password_ends_other_sessions(client, codes):
+    here = await _login(client, codes)
+    other = {"Authorization": f"Bearer {(await karir_chat._new_session('sari@example.org'))['token']}"}
+    await client.post("/karir/auth/password", json={"password": "rahasia123"}, headers=here)
+    assert (await client.get("/karir/chat", headers=other)).status_code == 401
+    assert (await client.get("/karir/chat", headers=here)).status_code == 200
+
+
+async def test_expired_sessions_and_codes_are_purged(client, codes):
+    from app import db
+
+    live = await _login(client, codes)
+    async with db.pool.connection() as conn:
+        await conn.execute("insert into candidate_sessions (token_hash, email, expires_at) values ('old', 'x@example.org', now() - interval '1 day')")
+        await conn.execute("insert into candidate_login_codes (email, code_hash, expires_at) values ('x@example.org', 'h', now() - interval '1 hour')")
+    await karir_chat.purge_expired()
+    async with db.pool.connection() as conn:
+        left = await (await conn.execute("select (select count(*) from candidate_sessions) s, (select count(*) from candidate_login_codes) c")).fetchone()
+    assert (left["s"], left["c"]) == (1, 0)
+    assert (await client.get("/karir/chat", headers=live)).status_code == 200
+
+
+def test_the_web_chat_promises_updates_by_email_and_chat():
+    from app import candidate_chat, chat_apply
+
+    name = candidate_chat.web_channel("sari@example.org").name
+    assert chat_apply.CV_REPLACED.format(channel=name).endswith("lewat email dan chat ini.")
+    assert chat_apply.channel_code(candidate_chat.web_channel("sari@example.org")) == "email"
