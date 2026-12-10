@@ -233,3 +233,30 @@ async def test_a_refused_repeat_copy_is_quiet_and_a_real_failure_says_why(monkey
     assert "forwarding" not in caplog.text  # HR got this copy on the earlier delivery
     await inbound_email._forward("em_1", {"from": "a@example.com"}, "https://raw.example/em_1")
     assert "The from domain is not verified" in caplog.text
+
+
+async def test_a_failed_email_answer_is_retried_after_the_200_and_the_email_kept(client, mail, monkeypatch):
+    calls = []
+
+    async def handle_email(*_):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("model down")
+    monkeypatch.setattr(candidate_chat, "handle_email", handle_email)
+    r = await _post(client, _mime("Halo", msg_id="<retry@mail.example>"))
+    assert r.json()["status"] == "ok" and len(calls) == 2
+    assert (await _post(client, _mime("Halo", msg_id="<retry@mail.example>"))).json()["status"] == "duplicate"
+
+
+async def test_an_email_answer_that_keeps_failing_stops_after_three_tries(client, mail, monkeypatch):
+    calls = []
+
+    async def handle_email(*_):
+        calls.append(1)
+        raise RuntimeError("model down")
+    monkeypatch.setattr(candidate_chat, "handle_email", handle_email)
+    assert (await _post(client, _mime("Halo", msg_id="<fail@mail.example>"))).status_code == 200
+    assert len(calls) == 3
+    async with db.pool.connection() as conn:  # kept, so HR sees the unanswered email
+        row = await (await conn.execute("select count(*) as n from email_messages where external_id = '<fail@mail.example>'")).fetchone()
+    assert row["n"] == 1

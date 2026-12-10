@@ -886,11 +886,6 @@ async def log_email(direction: str, address: str, body: str, application_id: str
         return await cur.fetchone() is not None
 
 
-async def forget_email(external_id: str) -> None:
-    async with pool.connection() as conn:
-        await conn.execute("delete from email_messages where external_id = %s", (external_id,))
-
-
 async def attach_email(external_id: str, application_id: str) -> None:
     async with pool.connection() as conn:
         await conn.execute("update email_messages set application_id = %s where external_id = %s", (application_id, external_id))

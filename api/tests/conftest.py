@@ -111,7 +111,7 @@ def no_real_email(monkeypatch):
     import app.confirm_token as confirm_token_mod
     import app.main as main_mod
     monkeypatch.setattr(main_mod, "SEND_HOURS", range(24))
-    monkeypatch.setattr(main_mod, "WA_RETRY_WAITS", (0, 0))  # a failed WhatsApp answer retries at once
+    monkeypatch.setattr(main_mod, "ANSWER_RETRY_WAITS", (0, 0))  # a failed answer retries at once
     monkeypatch.setattr(confirm_token_mod, "SEND_HOURS", range(24))
 
 

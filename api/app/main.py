@@ -7,6 +7,7 @@ import re
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -1212,32 +1213,36 @@ async def whatsapp_webhook(request: Request, background: BackgroundTasks):
     logged = "\n".join(x for x in (f"[Berkas: {filename or 'lampiran'}]" if has_file else "", text) if x)
     if not await db.log_whatsapp("in", phone, logged, None, msg_id):
         return {"status": "duplicate"}
-    background.add_task(_answer_whatsapp, phone, logged, msg_id, str(data.get("chatId") or sender) if has_file else None,
-                        filename)
+    background.add_task(_answer_later, "WhatsApp", phone, partial(
+        _answer_whatsapp, phone, logged, msg_id, str(data.get("chatId") or sender) if has_file else None, filename))
     return {"status": "ok"}
 
 
-WA_RETRY_WAITS = (5, 10)  # after OpenWA has its 200 it never redelivers, so a failed answer is retried here
+ANSWER_RETRY_WAITS = (5, 10)  # after a webhook's 200 the provider never redelivers, so a failed answer is retried here
 
 
-async def _answer_whatsapp(phone: str, logged: str, msg_id: str, file_chat: str | None, filename: str) -> None:
-    """Keeps a sent CV, then lets the candidate agent answer. Runs after the webhook's 200.
+async def _answer_later(channel: str, who: str, answer) -> None:
+    """Runs one inbound message's answer after the webhook's 200, trying again twice when it fails.
     shortcut: an answer still running when the API restarts (a deploy) is lost; the message stays in the
     conversation for HR. Upgrade to a stored job queue if that matters."""
-    for attempt, wait in enumerate((0, *WA_RETRY_WAITS)):
+    for attempt, wait in enumerate((0, *ANSWER_RETRY_WAITS)):
         if wait:
             await asyncio.sleep(wait)
         try:
-            problem = None
-            if file_chat and not await db.opted_out(phone):  # after STOP no CV is kept: nobody may answer them
-                problem = await keep_chat_cv("whatsapp", phone,
-                                             await whatsapp.download_media(file_chat, msg_id, MAX_CV_BYTES),
-                                             filename, msg_id)
-            await candidate_chat.handle(phone, logged, msg_id, problem)
+            await answer()
             return
         except Exception:
-            log.exception("WhatsApp answer failed (attempt %d of %d) for …%s", attempt + 1,
-                          len(WA_RETRY_WAITS) + 1, phone[-4:])
+            log.exception("%s answer failed (attempt %d of %d) for …%s", channel, attempt + 1,
+                          len(ANSWER_RETRY_WAITS) + 1, who[-4:])
+
+
+async def _answer_whatsapp(phone: str, logged: str, msg_id: str, file_chat: str | None, filename: str) -> None:
+    """Keeps a sent CV, then lets the candidate agent answer."""
+    problem = None
+    if file_chat and not await db.opted_out(phone):  # after STOP no CV is kept: nobody may answer them
+        problem = await keep_chat_cv("whatsapp", phone, await whatsapp.download_media(file_chat, msg_id, MAX_CV_BYTES),
+                                     filename, msg_id)
+    await candidate_chat.handle(phone, logged, msg_id, problem)
 
 
 @app.get("/channels/status")
@@ -1329,7 +1334,7 @@ async def put_company(body: CompanyIn, user: User = Depends(require_hr)):
 
 
 @app.post("/webhooks/email")
-async def email_webhook(request: Request):
+async def email_webhook(request: Request, background: BackgroundTasks):
     """A candidate's email reply, forwarded by the Cloudflare Email Worker; answered by the same candidate agent as
     WhatsApp, by email. Anything signed but unusable gets 200 "ignored" so the Worker doesn't retry it."""
     if not settings.email_webhook_secret:
@@ -1348,11 +1353,11 @@ async def email_webhook(request: Request):
         return {"status": "ignored"}
     mail = (inbound_email.parse(body.get("raw"), body.get("too_big") is True)
             if isinstance(body, dict) and isinstance(body.get("raw"), str) else None)
-    return await _answer_email(mail)
+    return await _answer_email(mail, background)
 
 
 @app.post("/webhooks/resend")
-async def resend_inbound_webhook(request: Request):
+async def resend_inbound_webhook(request: Request, background: BackgroundTasks):
     """A candidate's email reply received by Resend Inbound (email.received, Svix-signed), answered like
     /webhooks/email. The email itself is fetched from Resend's API; an error there is a 500, so Resend retries."""
     if not (settings.resend_webhook_secret and settings.resend_api_key):
@@ -1372,11 +1377,12 @@ async def resend_inbound_webhook(request: Request):
     email_id = (event.get("data") or {}).get("email_id") if event.get("type") == "email.received" else None
     if not email_id or not isinstance(email_id, str):
         return {"status": "ignored"}
-    return await _answer_email(await inbound_email.from_resend(email_id))
+    return await _answer_email(await inbound_email.from_resend(email_id), background)
 
 
-async def _answer_email(mail: dict | None) -> dict:
-    """The candidate agent's part of an email reply, whichever service received it."""
+async def _answer_email(mail: dict | None, background: BackgroundTasks) -> dict:
+    """The candidate agent's part of an email reply, whichever service received it. The email is stored first and
+    the service gets its 200 at once; the agent answers after that."""
     if not mail or not mail["message_id"] or not email.is_valid_address(mail["sender"]):
         return {"status": "ignored"}
     attached = mail.get("cv") or mail.get("cv_problem")
@@ -1390,15 +1396,16 @@ async def _answer_email(mail: dict | None) -> dict:
     if not mail["verified"]:  # shown to HR in "Pesan tanpa lamaran"; the agent neither acts on it nor reads it
         log.warning("email reply without a verified sender stored for HR, not answered")
         return {"status": "unverified"}
-    problem = mail.get("cv_problem")
+    background.add_task(_answer_later, "Email", mail["sender"], partial(_answer_mail, mail, logged))
+    return {"status": "ok"}
+
+
+async def _answer_mail(mail: dict, logged: str) -> None:
+    """Keeps an attached CV, then lets the candidate agent answer by email."""
+    cv, problem = mail.get("cv"), mail.get("cv_problem")
     if cv and not await db.email_opted_out(mail["sender"]):
         problem = await keep_chat_cv("email", mail["sender"], cv["data"], cv["filename"], mail["message_id"])
-    try:
-        await candidate_chat.handle_email(mail["sender"], mail["subject"], logged, mail["message_id"], problem)
-    except Exception:
-        await db.forget_email(mail["message_id"])  # so the Worker's or Resend's retry is handled, not answered "duplicate"
-        raise
-    return {"status": "ok"}
+    await candidate_chat.handle_email(mail["sender"], mail["subject"], logged, mail["message_id"], problem)
 
 
 @app.post("/cron/reminders")

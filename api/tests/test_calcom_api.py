@@ -37,7 +37,7 @@ async def test_settings_keep_the_key_hidden_and_test_shows_the_username(client, 
     assert (view["key_set"], view["length"], view["source"]) == (False, 30, None)
     assert (await client.put("/settings/calcom", json={"api_key": "not-a-cal-key"})).status_code == 422
     r = await client.put("/settings/calcom", json={"api_key": KEY, "length": 45})
-    assert r.json() == {"key_set": True, "length": 45, "source": "pengaturan"} and KEY not in r.text
+    assert r.json() == {"key_set": True, "length": 45, "source": "pengaturan", "webhook_secret_source": None} and KEY not in r.text
     assert (await client.post("/settings/calcom/test")).json() == {"username": "hr-rect"}
     assert calcom[-1].headers["Authorization"] == f"Bearer {KEY}"
     as_user(ceo_user)
