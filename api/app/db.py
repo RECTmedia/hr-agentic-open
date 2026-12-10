@@ -875,13 +875,14 @@ async def opt_out(phone_e164: str) -> bool:
 
 async def log_email(direction: str, address: str, body: str, application_id: str | None = None,
                     external_id: str | None = None, subject: str | None = None, verified: bool = True,
-                    sent_by: str | None = None) -> bool:
-    """False when this inbound Message-ID was stored before (a redelivery). sent_by "hr": HR wrote it."""
+                    sent_by: str | None = None, via: str = "email") -> bool:
+    """False when this inbound Message-ID was stored before (a redelivery). sent_by "hr": HR wrote it. via "web": the
+    /karir chat, stored with the email conversation of the same address."""
     async with pool.connection() as conn:
         cur = await conn.execute(
-            "insert into email_messages (direction, address, body, application_id, external_id, subject, verified, sent_by) "
-            "values (%s, lower(%s), %s, %s, %s, %s, %s, %s) on conflict (external_id) do nothing returning id",
-            (direction, address, body, application_id, external_id, subject, verified, sent_by),
+            "insert into email_messages (direction, address, body, application_id, external_id, subject, verified, sent_by, via) "
+            "values (%s, lower(%s), %s, %s, %s, %s, %s, %s, %s) on conflict (external_id) do nothing returning id",
+            (direction, address, body, application_id, external_id, subject, verified, sent_by, via),
         )
         return await cur.fetchone() is not None
 
@@ -898,6 +899,17 @@ async def application_ids_for_email(address: str, stages: tuple[str, ...]) -> li
             "join candidates c on c.id = a.candidate_id join jobs j on j.id = a.job_id "
             "where lower(c.email) = lower(%s) and a.stage = any(%s) order by a.created_at desc",
             (address, list(stages)),
+        )
+        return await cur.fetchall()
+
+
+async def karir_messages(address: str, after: int = 0, limit: int = 200) -> list[dict]:
+    """The /karir chat's view: this address's whole conversation (web and email), oldest first, newer than `after`."""
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "select id, direction, body, at, sent_by = 'hr' as hr from (select * from email_messages "
+            "where address = lower(%s) and verified and id > %s order by id desc limit %s) m order by id",
+            (address, after, limit),
         )
         return await cur.fetchall()
 

@@ -28,6 +28,7 @@ from app.pipeline import runner
 TRUNCATE_TABLES = [
     "applications", "stage_events", "ai_runs", "candidates", "jobs", "interviews", "reminders", "calcom_events",
     "agent_runs", "daily_emails", "chat_sessions", "pending_actions", "app_settings", "chat_cvs", "checkpoints", "checkpoint_blobs", "checkpoint_writes",
+    "candidate_login_codes", "candidate_passwords", "candidate_sessions", "email_messages",
 ]
 
 

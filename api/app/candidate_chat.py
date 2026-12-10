@@ -3,7 +3,7 @@ the confirmation answers (the same table as the form), answers from the job's da
 It never promises an outcome and never bargains over pay; code, not the AI, compares the answers with the job."""
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 from datetime import datetime, timezone
 from typing import Literal
@@ -351,6 +351,18 @@ def email_channel(address: str, subject: str | None, message_id: str | None) -> 
         opt_in=lambda: db.opt_in("email", address),
         opted_out=lambda: db.email_opted_out(address),
     )
+
+
+def web_channel(address: str) -> Channel:
+    """The /karir chat (11 Dec 2026): the email conversation of the logged-in address, answered on the page, never
+    mailed. Name "chat web": channel_code stays "email", so CV bank, HR takeover and history are the email ones."""
+    async def say(text: str, app_id: str | None, stop_ack: bool = False) -> None:
+        if not stop_ack and await db.email_opted_out(address):
+            raise RuntimeError("opted out")
+        await db.log_email("out", address, text, app_id, via="web")
+
+    return replace(email_channel(address, None, None), name="chat web", say=say,
+                   say_stop=lambda text: say(text, None, stop_ack=True))
 
 
 async def _reply(ch: Channel, text: str, application_id: str | None) -> None:

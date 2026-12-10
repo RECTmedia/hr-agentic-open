@@ -22,7 +22,7 @@ from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from pydantic import BaseModel, EmailStr, Field, HttpUrl, SecretStr, field_validator, model_validator
 
 from app import phone as phone_mod
-from app import ai_settings, calcom_api, company, inbound_email, integration_settings, portal_mcp
+from app import ai_settings, calcom_api, company, inbound_email, integration_settings, karir_chat, portal_mcp
 from app import activity, agents, calcom, candidate_chat, channels, chat_apply, confirm, confirm_token, db, email, fit, notify, storage, whatsapp
 from app.agent import daily, email as daily_email
 from app.ai import checklist as checklist_mod
@@ -89,6 +89,7 @@ app.add_middleware(
 )
 app.include_router(chat_routes.router)
 app.include_router(confirm.router)
+app.include_router(karir_chat.router)
 app.include_router(report_routes.router)
 app.include_router(report_routes.jobs_router)
 app.include_router(integration_settings.router)
