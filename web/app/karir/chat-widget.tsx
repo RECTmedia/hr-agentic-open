@@ -7,6 +7,9 @@ import { API } from "./types";
 // recruitment agent, like on WhatsApp. The session token lives in localStorage; the API owns these accounts.
 const KEY = "karir_token";
 const POLL_MS = 3000;
+// shortcut: the agent stays silent on purpose at times (HR holds the conversation, after STOP), and nothing tells
+// the page; the typing bubble gives up after a minute. Upgrade: have the API report when an answer is under way.
+const TYPING_MS = 60_000;
 const MAX_BYTES = 10 * 1024 * 1024;
 const CV_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/webp"];
 
@@ -49,13 +52,14 @@ export function ChatWidget() {
   const [busy, setBusy] = useState(false);
   const [settingPw, setSettingPw] = useState(false);
   const [notice, setNotice] = useState("");
+  const [typing, setTyping] = useState(false);  // sent, the agent's answer not in yet
   const list = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const lastId = useRef(0);
 
   const signOut = useCallback(() => {
     localStorage.removeItem(KEY);
-    setToken(null); setStep("email"); setMsgs([]); setSecret(""); setSettingPw(false); setNotice(""); lastId.current = 0;
+    setToken(null); setStep("email"); setMsgs([]); setSecret(""); setSettingPw(false); setNotice(""); setTyping(false); lastId.current = 0;
   }, []);
 
   const poll = useCallback(async () => {
@@ -67,6 +71,7 @@ export function ChatWidget() {
         lastId.current = res.messages[res.messages.length - 1].id;
         // a manual poll after sending can overlap the timer's: keep each message once
         setMsgs((m) => { const last = m.at(-1)?.id ?? 0; return [...m, ...res.messages.filter((x) => x.id > last)]; });
+        if (res.messages.some((x) => x.direction === "out")) setTyping(false);
       }
     } catch (e) {
       if ((e as { status?: number }).status === 401) signOut();
@@ -80,7 +85,13 @@ export function ChatWidget() {
     return () => clearInterval(t);
   }, [open, token, poll]);
 
-  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [msgs]);
+  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [msgs, typing]);
+
+  useEffect(() => {
+    if (!typing) return;
+    const t = setTimeout(() => setTyping(false), TYPING_MS);
+    return () => clearTimeout(t);
+  }, [typing]);
 
   async function run(fn: () => Promise<void>) {
     setBusy(true); setError("");
@@ -114,7 +125,7 @@ export function ChatWidget() {
   };
   const post = async (body: string) => {
     await call("/karir/chat", { method: "POST", body: JSON.stringify({ text: body }) }, token);
-    setText(""); await poll();
+    setText(""); setTyping(true); await poll();
   };
 
   const sendCv = (f: File) => run(async () => {
@@ -123,7 +134,7 @@ export function ChatWidget() {
     const form = new FormData();
     form.append("file", f);
     await call("/karir/chat/cv", { method: "POST", body: form }, token);
-    await poll();
+    setTyping(true); await poll();
   });
 
   const savePassword = () => run(async () => {
@@ -207,6 +218,16 @@ export function ChatWidget() {
                 <span className="block text-right text-[11px] muted mt-0.5 num">{time(m.at)}</span>
               </div>
             ))}
+            {typing && (
+              <div role="status" className="self-start bg-[color:var(--card)] rounded-lg px-3 py-2.5 shadow-sm flex items-center gap-2">
+                <span className="flex gap-1" aria-hidden="true">
+                  {[0, 150, 300].map((d) => (
+                    <span key={d} className="size-1.5 rounded-full bg-[color:var(--ink-2)] motion-safe:animate-bounce" style={{ animationDelay: `${d}ms` }} />
+                  ))}
+                </span>
+                <span className="text-xs muted">Asisten sedang mengetik…</span>
+              </div>
+            )}
           </div>
           {notice && <p className="text-xs px-4 pt-2 text-teal" role="status">{notice}</p>}
           {error && <p className="text-xs px-4 pt-2 text-clay" role="alert">{error}</p>}
