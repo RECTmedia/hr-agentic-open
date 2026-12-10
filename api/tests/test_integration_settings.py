@@ -42,42 +42,28 @@ async def integrations(monkeypatch):
         yield client, user, env
 
 
-async def test_resend_settings_keep_unedited_secrets_and_allow_blank_redirect(integrations, monkeypatch):
-    client, user, env = integrations
-    path = "/settings/integrations/resend"
+async def test_email_settings_take_the_smtp_password_and_sender_only(integrations, monkeypatch):
+    client, user, _ = integrations
+    path = "/settings/integrations/resend"  # the stored key keeps its old name; it holds the Mailtarget settings
     user.role = "ceo"
     assert (await client.get(path)).status_code == 403
-    assert (await client.put(path, json={"email_redirect_to": ""})).status_code == 403
+    assert (await client.put(path, json={"email_from": "Rekrutmen <jobs@company.com>"})).status_code == 403
     user.role = "hr"
 
-    api_key, secret = "re_saved_key", "whsec_saved_secret"
-    updated = await client.put(path, json={
-        "resend_api_key": api_key,
-        "email_from": "Rekrutmen <jobs@company.com>",
-        "email_redirect_to": "",
-        "resend_webhook_secret": secret,
-    })
-    assert updated.status_code == 200
-    assert updated.json()["sources"]["resend_webhook_secret"] == "pengaturan"
-    assert api_key not in updated.text and secret not in updated.text
-    assert api_key not in (await client.get(path)).text
-    assert (await client.put(path, json={"resend_api_key": ""})).status_code == 200
-    assert settings.resend_api_key == api_key
-
-    integration_settings.apply("resend", {})
-    await integration_settings.load()
-    assert settings.resend_webhook_secret == secret and settings.email_redirect_to == ""
-    sent = []
-    monkeypatch.setattr(email.resend.Emails, "send", sent.append)
-    await email.send_email(["candidate@company.com"], "Test", "Test")
-    assert sent[0]["from"] == "Rekrutmen <jobs@company.com>"
-    assert sent[0]["to"] == ["candidate@company.com"]
-    assert (await client.put(path, json={"email_redirect_to": None})).status_code == 200
-    assert settings.email_redirect_to == env["email_redirect_to"]
-    bad_key = "re_key with whitespace"
-    invalid = await client.put(path, json={"resend_api_key": bad_key})
-    assert invalid.status_code == 422 and bad_key not in invalid.text
-    assert settings.resend_api_key == api_key
+    password = "smtp-saved-password"
+    updated = await client.put(path, json={"email_from": "Rekrutmen <jobs@company.com>", "smtp_password": password})
+    assert updated.status_code == 200 and password not in updated.text
+    assert updated.json()["values"] == {"email_from": "Rekrutmen <jobs@company.com>"}
+    assert updated.json()["sources"]["smtp_password"] == "pengaturan"
+    assert settings.smtp_password == password and settings.email_from == "Rekrutmen <jobs@company.com>"
+    assert (await client.put(path, json={"smtp_password": ""})).status_code == 200  # blank keeps the saved one
+    assert settings.smtp_password == password
+    for retired in ("resend_api_key", "email_redirect_to"):
+        assert (await client.put(path, json={retired: "x@company.com"})).status_code == 422
+    integration_settings.apply("resend", {"resend_api_key": "re_saved_before", "email_redirect_to": "old@company.com"})
+    assert integration_settings.update("resend", {"resend_api_key": "re_old", "email_from": "A <a@company.com>"}, {}) == {
+        "email_from": "A <a@company.com>"}  # the next save drops the retired key
+    assert settings.resend_api_key != "re_saved_before" and settings.email_redirect_to != "old@company.com"
 
 
 async def test_calcom_webhook_settings_preserve_existing_interview_configuration(integrations, monkeypatch):

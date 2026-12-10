@@ -15,15 +15,12 @@ type Field = {
 
 const INTEGRATIONS = {
   resend: {
-    title: "Email (Resend)",
+    title: "Email (Mailtarget)",
     fields: [
-      { name: "resend_api_key", label: "Kunci akses Resend", type: "password", placeholder: "re_…", requiredForStatus: true },
+      { name: "smtp_password", label: "Password SMTP Mailtarget", type: "password", requiredForStatus: true,
+        hint: "Kosongkan untuk tetap memakai password yang tersimpan." },
       { name: "email_from", label: "Alamat pengirim", placeholder: "Rekrutmen <hr@perusahaan.com>", requiredForStatus: true,
-        hint: "Untuk mengirim ke kandidat, gunakan alamat dari domain yang terverifikasi di Resend." },
-      { name: "email_redirect_to", label: "Alamat tujuan uji coba", type: "email",
-        hint: "Alihkan email rekrutmen ke alamat ini untuk uji coba. Kosongkan untuk memakai alamat penerima asli." },
-      { name: "resend_webhook_secret", label: "Secret webhook Resend", type: "password", placeholder: "whsec_…",
-        hint: "Salin signing secret dari detail webhook di dashboard Resend untuk memverifikasi balasan email." },
+        hint: "Gunakan alamat dari domain yang terverifikasi di Mailtarget." },
     ],
   },
   openwa: {

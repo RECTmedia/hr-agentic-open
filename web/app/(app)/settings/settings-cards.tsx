@@ -14,7 +14,7 @@ const CARDS = [
   ["channels", "Saluran"],
   ["company", "Perusahaan"],
   ["ai", "Model AI"],
-  ["resend", "Resend"],
+  ["resend", "Mailtarget"],
   ["calcom", "Jadwal wawancara"],
   ["openwa", "OpenWA"],
   ["portal", "Portal CV"],
@@ -26,7 +26,7 @@ type Key = (typeof CARDS)[number][0];
 export function SettingsCards() {
   const [statuses, setStatuses] = useState<Partial<Record<Key, Status>>>({});
   const on = (k: Key): OnStatus => (s) => setStatuses((prev) => ({ ...prev, [k]: s }));
-  const [channels, company, ai, resend, calcom, openwa, portal, inbox] = CARDS.map(([k]) => on(k));
+  const [channels, company, ai, mail, calcom, openwa, portal, inbox] = CARDS.map(([k]) => on(k));
 
   return (
     <>
@@ -38,7 +38,7 @@ export function SettingsCards() {
       <ChannelsForm onStatus={channels} />
       <CompanyForm onStatus={company} />
       <AiForm onStatus={ai} />
-      <IntegrationForm provider="resend" onStatus={resend} />
+      <IntegrationForm provider="resend" onStatus={mail} />
       <CalcomForm onStatus={calcom} />
       <IntegrationForm provider="openwa" onStatus={openwa} />
       <PortalForm onStatus={portal} />

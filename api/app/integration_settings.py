@@ -13,16 +13,17 @@ from app.auth import User, require_hr
 from app.config import settings
 
 FIELDS = {
-    "resend": ("resend_api_key", "email_from", "email_redirect_to", "resend_webhook_secret"),
+    # "resend" is the stored key's old name: it now holds the Mailtarget SMTP password and the sender. Resend keys and
+    # the test redirect come from the environment only (10 Dec 2026); values saved here earlier are no longer applied.
+    "resend": ("email_from", "smtp_password"),
     "calcom": ("calcom_webhook_secret",),
     "openwa": (
         "openwa_url", "openwa_api_key", "openwa_session", "whatsapp_webhook_secret",
         "whatsapp_allowed_numbers",
     ),
 }
-SECRET_FIELDS = {
-    "resend_api_key", "resend_webhook_secret", "calcom_webhook_secret", "openwa_api_key", "whatsapp_webhook_secret",
-}
+RETIRED = {"resend_api_key", "resend_webhook_secret", "email_redirect_to"}  # saved before 10 Dec 2026, now ignored
+SECRET_FIELDS = {"smtp_password", "calcom_webhook_secret", "openwa_api_key", "whatsapp_webhook_secret"}
 _ENV = {field: getattr(settings, field) for fields in FIELDS.values() for field in fields}
 LOCKS = {provider: asyncio.Lock() for provider in FIELDS}
 
@@ -93,7 +94,7 @@ def _validate(field: str, raw: object) -> str:
     value = raw.strip()
     if not value:
         return ""
-    if field in ("resend_api_key", "openwa_api_key") and any(c.isspace() or not c.isascii() for c in value):
+    if field == "openwa_api_key" and any(c.isspace() or not c.isascii() for c in value):
         raise HTTPException(422, "API key harus berupa teks tanpa spasi.")
     if field in ("email_from", "email_redirect_to"):
         try:
@@ -120,7 +121,7 @@ def _validate(field: str, raw: object) -> str:
 
 
 def update(provider: str, saved: dict, changes: dict[str, object]) -> dict:
-    result = saved.copy()
+    result = {k: v for k, v in saved.items() if k not in RETIRED}  # other keys (Cal.com's api_key, length) stay
     for field, raw in changes.items():
         if field not in FIELDS[provider]:
             raise HTTPException(422, "Pengaturan tidak dikenal.")
