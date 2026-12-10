@@ -52,6 +52,27 @@ async def test_no_sender_is_a_failure_and_logs_nothing_of_the_message(monkeypatc
     assert not any(s in caplog.text for s in ("a@example.com", "Subj", "confirm/tok", "r.pdf"))
 
 
+async def test_a_refused_smtp_login_is_logged_with_its_reason(monkeypatch, caplog):
+    class Refusing:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def login(self, *a):
+            raise email.smtplib.SMTPAuthenticationError(535, b"authentication failed")
+    monkeypatch.setattr(email.settings, "smtp_host", "mail.example.com")
+    monkeypatch.setattr(email.settings, "smtp_user", "hr@example.com")
+    monkeypatch.setattr(email.smtplib, "SMTP", Refusing)
+    with pytest.raises(email.EmailError):
+        await email.send_email(["a@example.com"], "Subj", "Body")
+    assert "SMTPAuthenticationError 535" in caplog.text and "a@example.com" not in caplog.text
+
+
 async def test_smtp_sends_to_mailpit_with_reply_to_and_attachment(monkeypatch):
     sent = []
 

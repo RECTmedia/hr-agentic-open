@@ -72,6 +72,9 @@ async def send_email(to: list[str], subject: str, body: str, attachments: list[d
         try:
             await asyncio.to_thread(_smtp, to, subject, body, attachments, reply_to, headers)
         except (OSError, smtplib.SMTPException) as e:
+            # callers log only "EmailError": the reason (a refused login, a timeout) is logged here, without addresses
+            log.warning("SMTP send via %s:%s failed: %s %s", settings.smtp_host, settings.smtp_port, type(e).__name__,
+                        getattr(e, "smtp_code", ""))
             raise EmailError(f"Server email (SMTP) menolak atau tidak bisa dihubungi: {type(e).__name__}") from e
         return
     if not settings.resend_api_key:
