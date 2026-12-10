@@ -1,9 +1,10 @@
 """Reaching a candidate by email, WhatsApp or both. Email goes out when there is an address; WhatsApp when
-the candidate has a number, WhatsApp is on and they never said STOP. One channel that worked is enough."""
+the candidate has a number, WhatsApp is on and they never said STOP. A candidate who logged in to the /karir chat
+also finds the WhatsApp text there. One channel that worked is enough."""
 import logging
 from collections.abc import Awaitable, Callable
 
-from app import email, whatsapp
+from app import db, email, whatsapp
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +37,9 @@ async def reach(app: dict, send_email: Callable[[], Awaitable[None]] | None, wa_
         except whatsapp.WhatsAppError as e:
             log.warning("WhatsApp to application %s failed: %s", app["id"], e)
             errors.append(f"WhatsApp: {e}")
+    if wa_text and email.is_valid_address(app.get("email")) and await db.post_to_karir_chat(
+            app["email"], wa_text, str(app["id"]), sent_by):  # after the email: its logged copy counts as posted
+        sent = True
     if sent:
         return None
     return "; ".join(errors) or "Tidak ada email atau nomor WhatsApp yang bisa dipakai"

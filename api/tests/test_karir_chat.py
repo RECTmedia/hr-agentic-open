@@ -344,3 +344,50 @@ def test_the_web_chat_promises_updates_by_email_and_chat():
     name = candidate_chat.web_channel("sari@example.org").name
     assert chat_apply.CV_REPLACED.format(channel=name).endswith("lewat email dan chat ini.")
     assert chat_apply.channel_code(candidate_chat.web_channel("sari@example.org")) == "email"
+
+
+async def _shortlist(app_id, hr_user):
+    from app.pipeline import runner
+
+    await runner.run_screening(app_id)
+    await runner.resume(app_id, "shortlist", hr_user.id)
+
+
+async def _web_out(address="a@example.com"):
+    return [r["body"] for r in await _rows(address) if r["direction"] == "out" and r["via"] == "web"]
+
+
+async def test_a_logged_in_candidate_gets_follow_ups_in_the_chat(client, codes, app_id, hr_user, sent_confirmations):
+    await _login(client, codes, "a@example.com")  # the screened CV's address
+    await _shortlist(app_id, hr_user)
+    assert sent_confirmations  # the email still goes out
+    (follow_up,) = await _web_out()
+    assert "konfirmasi" in follow_up.lower() and "/konfirmasi/" in follow_up  # the chat text, with the form link
+
+
+async def test_no_login_no_chat_message(client, codes, app_id, hr_user, sent_confirmations):
+    await _shortlist(app_id, hr_user)
+    assert sent_confirmations and await _web_out() == []
+
+
+async def test_a_message_already_in_the_conversation_is_not_posted_twice(client, codes, app_id):
+    from app import db, notify
+
+    await _login(client, codes, "a@example.com")
+    app = {"id": app_id, "email": "a@example.com"}
+
+    async def mail():  # HR's message by email is logged to the conversation, which the chat shows
+        await db.log_email("out", "a@example.com", "Halo dari HR", app_id, subject="s", sent_by="hr")
+    assert await notify.reach(app, mail, "Halo dari HR", sent_by="hr") is None
+    assert [r["body"] for r in await _rows("a@example.com") if r["direction"] == "out"] == ["Halo dari HR"]
+
+
+async def test_the_chat_alone_counts_as_reaching_them(client, codes, app_id):
+    from app import email, notify
+
+    await _login(client, codes, "a@example.com")
+
+    async def failing():
+        raise email.EmailError("SMTP down")
+    assert await notify.reach({"id": app_id, "email": "a@example.com"}, failing, "Undangan wawancara") is None
+    assert await _web_out() == ["Undangan wawancara"]

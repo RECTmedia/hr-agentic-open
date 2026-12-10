@@ -41,6 +41,10 @@ Cloudflare → domain → **Email → Email Routing → Settings → Subdomains*
 
 **Email Routing → Routing rules → Create address**: `hr@balasan.domainanda.com`, aksi **Send to a Worker** → `hr-email`.
 
+### Workshop: satu Worker untuk semua slot peserta
+
+Worker yang sama bisa melayani 100 slot workshop sekaligus. Deploy sebagai `hr-workshop-email` dengan variabel `MASTER_SECRET` (**Secret**) dan `SLOT_DOMAIN` (`rectmedia.id`) sebagai ganti `API_URL`/`WEBHOOK_SECRET`, lalu arahkan **Catch-all address** Email Routing ke Worker itu. Email ke `hr-fortyone@balasan.rectmedia.id` diteruskan ke `https://hr-fortyone-api.rectmedia.id/webhooks/email`, ditandatangani dengan `HMAC-SHA256(MASTER_SECRET, "hr-fortyone")`. Portal workshop menghitung nilai yang sama (`EMAIL_WEBHOOK_MASTER`) dan menaruhnya di `.env` peserta sebagai `EMAIL_WEBHOOK_SECRET`. Alamat lain ditolak. Cek: `node cloudflare/email-worker.check.mjs`.
+
 ## 5. Atur hr-api
 
 Isi di environment hr-api (Coolify, atau `.env`), lalu restart:

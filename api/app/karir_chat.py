@@ -31,7 +31,7 @@ SESSION_DAYS = 30
 WRONG = ("Email, kode, atau kata sandi salah. Setelah 5 kali salah, kata sandi dikunci 15 menit: "
          "masuk dengan kode email saja.")
 EXPIRED = "Silakan masuk lagi."
-CODES_PER_MINUTE = 20  # across all addresses: the form can't turn our sender into a spam source
+CODES_PER_MINUTE = 50  # across all addresses: the form can't turn our sender into a spam source
 _recent_codes: list[float] = []  # shortcut: per-process window; with several API workers each counts alone
 MESSAGES_PER_MINUTE = 20  # per candidate: each message is an AI call, and a token makes a script cheap
 _recent_messages: dict[str, list[float]] = {}  # shortcut: per-process, like _recent_codes
