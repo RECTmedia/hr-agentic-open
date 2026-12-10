@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 import resend
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import FormData, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -1170,9 +1170,10 @@ async def daily_email_route(request: Request):
 
 
 @app.post("/webhooks/whatsapp")
-async def whatsapp_webhook(request: Request):
-    """OpenWA's message.received webhook. The candidate's message is stored once by its id, then answered by
-    the candidate agent. Anything signed but unusable (another event or session, a group, our own message, media)
+async def whatsapp_webhook(request: Request, background: BackgroundTasks):
+    """OpenWA's message.received webhook. The candidate's message is stored once by its id and OpenWA gets its 200
+    at once; the candidate agent answers after that (OpenWA waits only 10 s, and a reply can wait longer in the send
+    queue). Anything signed but unusable (another event or session, a group, our own message, media)
     gets 200 "ignored", so OpenWA doesn't redeliver it forever. So does a sender outside WHATSAPP_ALLOWED_NUMBERS
     (all of them when that list is empty), unless WHATSAPP_ALLOW_ALL_NUMBERS is on."""
     if not settings.whatsapp_webhook_secret:
@@ -1211,21 +1212,32 @@ async def whatsapp_webhook(request: Request):
     logged = "\n".join(x for x in (f"[Berkas: {filename or 'lampiran'}]" if has_file else "", text) if x)
     if not await db.log_whatsapp("in", phone, logged, None, msg_id):
         return {"status": "duplicate"}
-    problem = None
-    if has_file and not await db.opted_out(phone):  # after STOP no CV is kept: nobody may answer them
-        try:
-            chat_id = str(data.get("chatId") or sender)
-            problem = await keep_chat_cv("whatsapp", phone, await whatsapp.download_media(chat_id, msg_id, MAX_CV_BYTES),
-                                         filename, msg_id)
-        except whatsapp.WhatsAppError:
-            await db.forget_whatsapp(msg_id)  # OpenWA retries, and the file is fetched then
-            raise
-    try:
-        await candidate_chat.handle(phone, logged, msg_id, problem)
-    except Exception:
-        await db.forget_whatsapp(msg_id)  # so the provider's redelivery is handled, not answered "duplicate"
-        raise
+    background.add_task(_answer_whatsapp, phone, logged, msg_id, str(data.get("chatId") or sender) if has_file else None,
+                        filename)
     return {"status": "ok"}
+
+
+WA_RETRY_WAITS = (5, 10)  # after OpenWA has its 200 it never redelivers, so a failed answer is retried here
+
+
+async def _answer_whatsapp(phone: str, logged: str, msg_id: str, file_chat: str | None, filename: str) -> None:
+    """Keeps a sent CV, then lets the candidate agent answer. Runs after the webhook's 200.
+    shortcut: an answer still running when the API restarts (a deploy) is lost; the message stays in the
+    conversation for HR. Upgrade to a stored job queue if that matters."""
+    for attempt, wait in enumerate((0, *WA_RETRY_WAITS)):
+        if wait:
+            await asyncio.sleep(wait)
+        try:
+            problem = None
+            if file_chat and not await db.opted_out(phone):  # after STOP no CV is kept: nobody may answer them
+                problem = await keep_chat_cv("whatsapp", phone,
+                                             await whatsapp.download_media(file_chat, msg_id, MAX_CV_BYTES),
+                                             filename, msg_id)
+            await candidate_chat.handle(phone, logged, msg_id, problem)
+            return
+        except Exception:
+            log.exception("WhatsApp answer failed (attempt %d of %d) for …%s", attempt + 1,
+                          len(WA_RETRY_WAITS) + 1, phone[-4:])
 
 
 @app.get("/channels/status")

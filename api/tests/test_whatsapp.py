@@ -361,3 +361,73 @@ def test_delay_between_messages_setting_defaults_and_clamps(raw, expected):
     from app.config import Settings
     s = Settings(database_url="x", supabase_url="x", supabase_service_key="x", whatsapp_delay_between_messages_ms=raw)
     assert s.whatsapp_delay_between_messages_ms == expected
+
+
+async def test_openwa_gets_its_200_before_the_agent_answers(client, wa, monkeypatch):
+    order = []
+
+    async def handle(*_):
+        order.append("answer")
+    monkeypatch.setattr(candidate_chat, "handle", handle)
+    raw = json.dumps(_event("halo", "early")).encode()
+    sig = "sha256=" + hmac.new(b"wa-secret", raw, hashlib.sha256).hexdigest()
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+             "path": "/webhooks/whatsapp", "raw_path": b"/webhooks/whatsapp", "root_path": "", "query_string": b"",
+             "headers": [(b"host", b"test"), (b"content-type", b"application/json"),
+                         (b"x-openwa-signature", sig.encode())], "client": ("1.2.3.4", 1), "server": ("test", 80)}
+
+    async def receive():
+        return {"type": "http.request", "body": raw, "more_body": False}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            order.append(message["status"])
+    await main.app(scope, receive, send)
+    assert order == [200, "answer"]
+
+
+async def test_a_failed_answer_is_retried_and_the_message_kept(client, wa, monkeypatch):
+    calls = []
+
+    async def handle(*_):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("model down")
+    monkeypatch.setattr(candidate_chat, "handle", handle)
+    r = await _inbound(client, "halo", "retry1")
+    assert r.json()["status"] == "ok" and len(calls) == 2
+    assert (await _inbound(client, "halo", "retry1")).json()["status"] == "duplicate"  # OpenWA's own retry
+
+
+async def test_an_answer_that_keeps_failing_stops_after_three_tries(client, wa, monkeypatch):
+    calls = []
+
+    async def handle(*_):
+        calls.append(1)
+        raise RuntimeError("model down")
+    monkeypatch.setattr(candidate_chat, "handle", handle)
+    assert (await _inbound(client, "halo", "retry2")).status_code == 200
+    assert len(calls) == 3
+    async with db.pool.connection() as conn:  # kept, so HR sees the unanswered message
+        row = await (await conn.execute("select count(*) as n from whatsapp_messages where external_id = 'retry2'")).fetchone()
+    assert row["n"] == 1
+
+
+async def test_the_send_gap_counts_from_the_start_of_the_previous_send(client, wa, monkeypatch):
+    now, slept = [100.0], []
+
+    async def fake_sleep(seconds):
+        slept.append(round(seconds, 3))
+        now[0] += seconds
+
+    async def slow(phone_e164, text):  # OpenWA's typing pause: 5 s inside the send
+        wa.append((phone_e164, text))
+        now[0] += 5
+    monkeypatch.setattr(settings, "whatsapp_delay_between_messages_ms", 3000)
+    monkeypatch.setattr(whatsapp, "_clock", lambda: now[0])
+    monkeypatch.setattr(whatsapp, "_sleep", fake_sleep)
+    monkeypatch.setattr(whatsapp, "_jitter_ms", lambda: 1200.0)
+    monkeypatch.setattr(whatsapp, "_transport", slow)
+    await whatsapp.send_text(NUMBER, "Pesan 1")
+    await whatsapp.send_text(NUMBER, "Pesan 2")  # 5 s since Pesan 1 started, more than 4.2 s: no wait
+    assert slept == [] and [m[1] for m in wa] == ["Pesan 1", "Pesan 2"]

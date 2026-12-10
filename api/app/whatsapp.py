@@ -179,6 +179,7 @@ async def send_text(phone_e164: str, text: str, application_id: str | None = Non
             remaining = target_s - (_clock() - _last_send_at)
             if remaining > 0:
                 await _sleep(remaining)
-        await _transport(phone_e164, text)
+        # the gap counts from each send's start, so OpenWA's typing pause (up to 5 s) overlaps the next wait
         _last_send_at = _clock()
+    await _transport(phone_e164, text)
     await db.log_whatsapp("out", phone_e164, text, application_id, sent_by=sent_by)

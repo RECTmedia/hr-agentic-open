@@ -1163,11 +1163,6 @@ async def purge_unmatched(days: int = UNMATCHED_KEEP_DAYS) -> int:
         return a.rowcount + b.rowcount
 
 
-async def forget_whatsapp(external_id: str) -> None:
-    async with pool.connection() as conn:
-        await conn.execute("delete from whatsapp_messages where external_id = %s", (external_id,))
-
-
 async def attach_whatsapp(external_id: str, application_id: str) -> None:
     async with pool.connection() as conn:
         await conn.execute("update whatsapp_messages set application_id = %s where external_id = %s", (application_id, external_id))
