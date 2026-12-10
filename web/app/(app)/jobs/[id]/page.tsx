@@ -24,6 +24,7 @@ import { JobAiCost } from "./job-ai-cost";
 import { SettingsSheet } from "./settings-sheet";
 import type { Scoring } from "./scoring-dialog";
 import { DocTitle } from "./doc-title";
+import { PartialLoadNote, logFailed } from "@/lib/partial-load";
 
 // Static on purpose: with cacheComponents, a title read from the database would block the prerendered shell.
 // DocTitle swaps in the job title on the client.
@@ -65,7 +66,7 @@ async function Board({ params }: { params: PageProps<"/jobs/[id]">["params"] }) 
   ]);
   const job = jobRes.data;
   if (!job) notFound();
-  if (appsRes.error) throw new Error("Gagal memuat kandidat");
+  const apps = appsRes.data ?? [];
   const isCeo = profileRes.data?.role === "ceo";
   if (job.status === "draft") redirect(isCeo ? "/" : `/jobs/new?id=${job.id}`);
 
@@ -73,11 +74,11 @@ async function Board({ params }: { params: PageProps<"/jobs/[id]">["params"] }) 
   const mustText = new Map(must.map((m) => [m.id, m.text]));
 
   // Interview, decision and offer cards need the latest interview, the one reminder and the stage events.
-  const later = appsRes.data.filter((a) => ["shortlisted", "interview_invited", "interview_booked", "offer"].includes(a.stage)).map((a) => a.id);
+  const later = apps.filter((a) => ["shortlisted", "interview_invited", "interview_booked", "offer"].includes(a.stage)).map((a) => a.id);
   // the interview cards also show "Bisa mulai" from the candidate's answers
-  const confirmingIds = appsRes.data.filter((a) => ["confirming", "shortlisted", "interview_invited", "interview_booked", "offer"].includes(a.stage)).map((a) => a.id);
-  const phones = appsRes.data.filter((a) => a.stage === "confirming" && a.candidates?.phone_e164).map((a) => a.candidates!.phone_e164!);
-  const emails = appsRes.data.filter((a) => a.stage === "confirming" && a.candidates?.email).map((a) => a.candidates!.email!.toLowerCase());
+  const confirmingIds = apps.filter((a) => ["confirming", "shortlisted", "interview_invited", "interview_booked", "offer"].includes(a.stage)).map((a) => a.id);
+  const phones = apps.filter((a) => a.stage === "confirming" && a.candidates?.phone_e164).map((a) => a.candidates!.phone_e164!);
+  const emails = apps.filter((a) => a.stage === "confirming" && a.candidates?.email).map((a) => a.candidates!.email!.toLowerCase());
   const [interviewsRes, remindersRes, eventsRes, confirmRes, waRes, mailRes] = await Promise.all([
     supabase.from("interviews").select("application_id, status, start_at, end_at, meeting_url").in("application_id", later).order("created_at", { ascending: false }),
     supabase.from("reminders").select("application_id, sent_at").eq("stage", "interview_invited").in("application_id", later),
@@ -90,15 +91,15 @@ async function Board({ params }: { params: PageProps<"/jobs/[id]">["params"] }) 
     supabase.from("whatsapp_messages").select("phone_e164, direction, body, at").in("phone_e164", phones).order("at", { ascending: false }).limit(200),
     supabase.from("email_messages").select("address, direction, body, at").in("address", emails).eq("verified", true).order("at", { ascending: false }).limit(200),
   ]);
-  if (interviewsRes.error || remindersRes.error || eventsRes.error || confirmRes.error || waRes.error || mailRes.error) throw new Error("Gagal memuat wawancara");
-  const latest = new Map<string, (typeof interviewsRes.data)[number]>();
-  for (const i of interviewsRes.data) if (!latest.has(i.application_id)) latest.set(i.application_id, i);
-  const reminded = new Map(remindersRes.data.map((r) => [r.application_id, r.sent_at]));
+  const partial = logFailed("job board", { appsRes, interviewsRes, remindersRes, eventsRes, confirmRes, waRes, mailRes });
+  const latest = new Map<string, NonNullable<typeof interviewsRes.data>[number]>();
+  for (const i of (interviewsRes.data ?? [])) if (!latest.has(i.application_id)) latest.set(i.application_id, i);
+  const reminded = new Map((remindersRes.data ?? []).map((r) => [r.application_id, r.sent_at]));
   const entered = new Map<string, string>();
-  for (const e of eventsRes.data) if (!entered.has(`${e.application_id}:${e.to_stage}`)) entered.set(`${e.application_id}:${e.to_stage}`, e.at);
+  for (const e of (eventsRes.data ?? [])) if (!entered.has(`${e.application_id}:${e.to_stage}`)) entered.set(`${e.application_id}:${e.to_stage}`, e.at);
   const now = nowMs();
 
-  const rows = appsRes.data.filter((a) => a.stage === "screening" || a.stage === "needs_review").map((a) => {
+  const rows = apps.filter((a) => a.stage === "screening" || a.stage === "needs_review").map((a) => {
     const results = ((a.screen as Screen | null)?.results ?? []);
     const met = new Set(results.filter((r) => r.status === "met").map((r) => r.item_id));
     const quoted = results.filter((r) => r.evidence?.trim());
@@ -144,16 +145,16 @@ async function Board({ params }: { params: PageProps<"/jobs/[id]">["params"] }) 
   for (const r of failing) if (r.reason) reasonCounts.set(r.reason, (reasonCounts.get(r.reason) ?? 0) + 1);
   const reviewCount = rows.length;
 
-  const finished = appsRes.data
+  const finished = apps
     .filter((a) => FINISHED.includes(a.stage))
     .map((a) => ({ id: a.id, name: displayName(a.screen, a.candidates?.name, a.cv_filename), label: stageOf(a.stage).label }));
 
-  const answers = new Map(confirmRes.data.map((c) => [c.application_id, c]));
+  const answers = new Map((confirmRes.data ?? []).map((c) => [c.application_id, c]));
   const lastWa = new Map<string, { direction: string; body: string; at: string }>();
-  for (const m of waRes.data) if (!lastWa.has(m.phone_e164)) lastWa.set(m.phone_e164, m);
+  for (const m of (waRes.data ?? [])) if (!lastWa.has(m.phone_e164)) lastWa.set(m.phone_e164, m);
   const lastMail = new Map<string, { direction: string; body: string; at: string }>();
-  for (const m of mailRes.data) if (!lastMail.has(m.address)) lastMail.set(m.address, m);
-  const confirming: ConfirmCardData[] = appsRes.data
+  for (const m of (mailRes.data ?? [])) if (!lastMail.has(m.address)) lastMail.set(m.address, m);
+  const confirming: ConfirmCardData[] = apps
     .filter((a) => a.stage === "confirming")
     .map((a) => {
       const c = answers.get(a.id);
@@ -196,7 +197,7 @@ async function Board({ params }: { params: PageProps<"/jobs/[id]">["params"] }) 
   const interview: InterviewCardData[] = [];
   const decision: InterviewCardData[] = [];
   const offer: InterviewCardData[] = [];
-  for (const a of appsRes.data) {
+  for (const a of apps) {
     const iv = latest.get(a.id);
     const sentAt = entered.get(`${a.id}:interview_invited`);
     const yesAt = entered.get(`${a.id}:offer`);
@@ -227,12 +228,12 @@ async function Board({ params }: { params: PageProps<"/jobs/[id]">["params"] }) 
     // In the demo an offer made before the flag stays visible in the Interview column, with its Reject.
     (kind === "offer" && !DEMO_STOP_AT_INTERVIEW ? offer : kind === "decision" ? decision : interview).push(card);
   }
-  const pending: Pending[] = appsRes.data
+  const pending: Pending[] = apps
     .filter((a) => a.stage === "rejected_pending")
     .map((a) => ({ id: a.id, name: displayName(a.screen, a.candidates?.name, a.cv_filename), email: a.candidates?.email ?? null, phone: a.candidates?.phone_e164 ?? null, optedOut: Boolean(a.candidates?.opted_out_at) }));
   const screening = stillScreening.length;
   const canAct = !isCeo;
-  const empty = appsRes.data.length === 0;
+  const empty = apps.length === 0;
   const salary = salaryRange(job.salary_min, job.salary_max);
   const link = job.interview_link?.replace(/^https?:\/\//i, "").replace(/\/$/, "");
   const open = job.status === "open";
@@ -246,6 +247,7 @@ async function Board({ params }: { params: PageProps<"/jobs/[id]">["params"] }) 
       <DocTitle title={job.title} />
       <RefreshWhile active={screening > 0} />
       <main className="max-w-[100rem] mx-auto w-full px-4 sm:px-6 py-8">
+        {partial && <div className="mb-4"><PartialLoadNote /></div>}
         <section className="flex flex-wrap items-start justify-between gap-4 border-b rule pb-6">
           <div className="min-w-0 flex-1 basis-80">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -254,7 +256,7 @@ async function Board({ params }: { params: PageProps<"/jobs/[id]">["params"] }) 
             </div>
             <div className="mt-1 text-[15px] muted num flex flex-wrap items-center gap-x-3 gap-y-1">
               <JobChecklist checklist={job.checklist as unknown as Checklist | null} version={job.checklist_version} />
-              <span>{appsRes.data.length} CV</span>
+              <span>{apps.length} CV</span>
               {screening > 0 && (
                 <span className="flex items-center gap-1" role="status">
                   <span className="ms sm" aria-hidden="true">hourglass_top</span>{screening} sedang dinilai
@@ -283,7 +285,7 @@ async function Board({ params }: { params: PageProps<"/jobs/[id]">["params"] }) 
             <SettingsSheet
               job={{ ...job, auto_level: job.auto_level === "longgar" ? "longgar" : "ketat", seniority: job.seniority as Scoring["seniority"], weights: job.weights as Scoring["weights"] }}
               canAct={canAct}
-              inProgress={appsRes.data.filter((a) => !FINISHED.includes(a.stage)).length}
+              inProgress={apps.filter((a) => !FINISHED.includes(a.stage)).length}
             />
             <ToNotifySheet jobId={job.id} items={pending} canAct={canAct} />
           </div>
@@ -292,7 +294,7 @@ async function Board({ params }: { params: PageProps<"/jobs/[id]">["params"] }) 
         <ScreeningNote jobId={job.id} />
 
         {open && (
-          <SlotsPanel jobId={job.id} canAct={canAct} waiting={appsRes.data.filter((a) => a.stage === "shortlisted").length} />
+          <SlotsPanel jobId={job.id} canAct={canAct} waiting={apps.filter((a) => a.stage === "shortlisted").length} />
         )}
 
         {canAct && open && empty && <UploadZone jobId={job.id} title={job.title} empty />}

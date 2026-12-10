@@ -11,6 +11,7 @@ import { UnmatchedInbox } from "../unmatched-inbox";
 import { ChannelAlert } from "../channel-alert";
 import { LiveRefresh } from "@/lib/realtime";
 import { fitMissed } from "@/lib/fit";
+import { PartialLoadNote, logFailed } from "@/lib/partial-load";
 
 const DAY = 86_400_000;
 const WIB = 7 * 3_600_000; // Asia/Jakarta is UTC+7 all year (no DST)
@@ -133,9 +134,9 @@ async function SignedInHome() {
     // conversations HR took over from the agent (20261209000029)
     supabase.from("candidates").select("id, name, conversation, last_in_at, hr_replied_at, hr_since, applications(id, created_at, jobs(title))").neq("conversation", "agent"),
   ]);
-  if (jobsRes.error || todayRes.error || openRes.error || slotsRes.error || heldRes.error) throw new Error("Lowongan tidak bisa dimuat");
+  const partial = logFailed("beranda", { jobsRes, todayRes, openRes, slotsRes, heldRes });
   // Waiting for HR: handed over by the agent, or the candidate wrote again after HR's last reply. Oldest first.
-  const forHr = heldRes.data
+  const forHr = (heldRes.data ?? [])
     .filter((c) => c.conversation === "waiting_hr" || (c.last_in_at && (!c.hr_replied_at || c.last_in_at > c.hr_replied_at)))
     .map((c) => {
       const latest = [...c.applications].sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""))[0];
@@ -143,16 +144,17 @@ async function SignedInHome() {
     })
     .filter((c) => c.appId)
     .sort((a, b) => a.at.localeCompare(b.at));
-  const { decisions, waiting } = workList(openRes.data, jobsRes.data, new Set(slotsRes.data.map((s) => s.job_id)));
+  const { decisions, waiting } = workList(openRes.data ?? [], jobsRes.data ?? [], new Set((slotsRes.data ?? []).map((s) => s.job_id)));
 
   // A rejected candidate's interview row stays booked, so only these stages are listed.
-  const today = todayRes.data.filter((iv) => iv.applications && ["interview_booked", "offer"].includes(iv.applications.stage));
+  const today = (todayRes.data ?? []).filter((iv) => iv.applications && ["interview_booked", "offer"].includes(iv.applications.stage));
 
   return (
     <>
       <LiveRefresh watch={[{ table: "applications" }, { table: "confirmations" }, { table: "interviews" }, { table: "interview_slots" }, { table: "jobs" }, { table: "whatsapp_messages" }, { table: "email_messages" }]} />
       <main className="max-w-7xl mx-auto w-full px-4 sm:px-6 py-8 flex flex-col gap-8">
         <h1 className="text-2xl font-bold tracking-tight">Beranda · {tanggal(now)}</h1>
+        {partial && <PartialLoadNote />}
         <ChannelAlert />
 
         {today.length > 0 && (
