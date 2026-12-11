@@ -97,6 +97,14 @@ export function ChatWidget() {
   useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [msgs, typing]);
 
   useEffect(() => {
+    // full screen below the sm breakpoint: the page behind must not scroll along with the chat
+    if (!open || !window.matchMedia("(max-width: 639px)").matches) return;
+    const html = document.documentElement, before = html.style.overflow;
+    html.style.overflow = "hidden";
+    return () => { html.style.overflow = before; };
+  }, [open]);
+
+  useEffect(() => {
     if (!typing) return;
     const t = setTimeout(() => setTyping(false), TYPING_MS);
     return () => clearTimeout(t);
@@ -167,7 +175,7 @@ export function ChatWidget() {
   const input = "field";
   return (
     <section aria-label="Chat rekrutmen"
-      className="fixed z-50 inset-0 sm:inset-auto sm:bottom-5 sm:right-5 sm:w-[380px] sm:h-[560px] sm:max-h-[calc(100vh-40px)] card shadow-xl flex flex-col overflow-hidden">
+      className="fixed z-50 inset-x-0 top-0 h-dvh sm:inset-auto sm:bottom-5 sm:right-5 sm:w-[380px] sm:h-[560px] sm:max-h-[calc(100dvh-40px)] card shadow-xl flex flex-col overflow-hidden overscroll-contain">
       <header className="flex items-center gap-2 px-4 py-3 bg-[color:var(--teal)] text-[color:var(--teal-ink)]">
         <span className="ms" aria-hidden="true">support_agent</span>
         <div className="flex-1 min-w-0">
@@ -215,7 +223,7 @@ export function ChatWidget() {
         </form>
       ) : (
         <>
-          <div ref={list} className="flex-1 overflow-y-auto px-3 py-4 flex flex-col gap-2 bg-[color:var(--sunk)]" aria-live="polite">
+          <div ref={list} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-4 flex flex-col gap-2 bg-[color:var(--sunk)]" aria-live="polite">
             {msgs.length === 0 && (
               <p className="text-sm muted text-center px-4 py-6">Halo! Tanyakan lowongan yang dibuka, atau kirim CV Anda lewat tombol klip untuk melamar.</p>
             )}
