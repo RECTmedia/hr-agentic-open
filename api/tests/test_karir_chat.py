@@ -391,3 +391,47 @@ async def test_the_chat_alone_counts_as_reaching_them(client, codes, app_id):
         raise email.EmailError("SMTP down")
     assert await notify.reach({"id": app_id, "email": "a@example.com"}, failing, "Undangan wawancara") is None
     assert await _web_out() == ["Undangan wawancara"]
+
+
+async def test_the_agents_reply_comes_before_the_follow_up_it_triggers(client, codes, app_id, hr_user, sent_confirmations, monkeypatch):
+    """Complete answers move the run, which can send the next follow-up at once (the invite): the agent's own reply
+    to the message must come first in the chat."""
+    from app import candidate_chat, db
+    from app.candidate_chat import Fields, Salary, Turn
+    from app.pipeline import runner
+
+    auth = await _login(client, codes, "a@example.com")
+    await _shortlist(app_id, hr_user)
+    fields = Fields(interest=True, start_date_text="Januari 2027", domicile="Bekasi",
+                    expected_salary=Salary(raw="5 juta", min=5_000_000, max=None, kind="exact"))
+
+    async def turn(c, name, history):
+        return Turn(reply="Terima kasih, Kak. Jawaban lengkap.", fields=fields, corrections=[], escalate=False,
+                    escalate_reason=None, opt_out=False), (10, 5)
+    monkeypatch.setattr(candidate_chat, "_turn", turn)
+
+    async def resume(application_id, action, by):  # the next step sends its follow-up right away
+        await db.post_to_karir_chat("a@example.com", "Undangan wawancara: pilih jadwal", application_id)
+    monkeypatch.setattr(runner, "resume", resume)
+    await client.post("/karir/chat", json={"text": "minat, 5 juta, Bekasi, Januari"}, headers=auth)
+    outs = [r["body"] for r in await _rows("a@example.com") if r["direction"] == "out" and r["via"] == "web"]
+    assert outs[-2:] == ["Terima kasih, Kak. Jawaban lengkap.", "Undangan wawancara: pilih jadwal"]
+
+
+async def test_hr_replies_in_the_karir_chat(client, codes, app_id, hr_user, as_user, sent_confirmations):
+    await _shortlist(app_id, hr_user)  # links the candidate (a@example.com)
+    auth = await _login(client, codes, "a@example.com")
+    sent_before = len(codes)
+    as_user(hr_user)
+    r = await client.post(f"/applications/{app_id}/reply", json={"channel": "web", "text": "Halo Kak, dari tim HR."})
+    assert r.status_code == 200
+    got = (await client.get("/karir/chat", headers=auth)).json()["messages"]
+    assert got[-1]["body"] == "Halo Kak, dari tim HR." and got[-1]["hr"] is True
+    assert (await _rows("a@example.com"))[-1]["via"] == "web" and len(codes) == sent_before  # not mailed
+
+
+async def test_hr_cannot_reply_in_the_chat_of_someone_who_never_logged_in(client, codes, app_id, hr_user, as_user, sent_confirmations):
+    await _shortlist(app_id, hr_user)
+    as_user(hr_user)
+    r = await client.post(f"/applications/{app_id}/reply", json={"channel": "web", "text": "Halo"})
+    assert r.status_code == 409

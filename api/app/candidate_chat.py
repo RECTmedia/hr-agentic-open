@@ -235,9 +235,9 @@ async def _schedule(ch: "Channel", app: dict, text: str, history: list[dict]) ->
             calcom_api.sync_later(str(app["job_id"]))  # taken by chat: Cal.com no longer offers it
             # meeting links come only from Cal.com (owner, 5 Dec 2026); a slot picked by chat carries none
             await db.upsert_interview(app_id, f"slot-{booked['id']}", booked["start_at"], booked["end_at"], None)
-            runner.resume_later(app_id, "booked", None)
             await _reply(ch, f"Terima kasih, Kak. Wawancara Anda terjadwal {format_when(booked['start_at'])} WIB. "
                              "Sampai bertemu!", app_id)
+            runner.resume_later(app_id, "booked", None)  # after the reply, so anything it sends comes second
             return
         left = await db.free_slots(str(app["job_id"]))
         await _reply(ch, "Maaf, Kak, jadwal itu baru saja dipilih kandidat lain. Jadwal yang masih tersedia:\n"
@@ -505,16 +505,13 @@ async def converse(ch: Channel, text: str, message_id: str | None = None, cv_pro
     complete = _complete(answers)
     check = AnswerIn.model_construct(salary_min=answers["salary_min"], domicile=answers["domicile"])
     found = conflicts(check, c)
+    move = False
     if complete:
         first = await db.save_confirmation_answer(app_id, {
             **answers, "wants_hr": turn.escalate, "note": turn.escalate_reason if turn.escalate else None, "conflicts": found,
         })
         await db.set_contact_state(app_id, "wants_hr" if turn.escalate else "answered", _why(turn))
-        if first or await runner.paused_step(app_id) == "wait_confirmation":
-            try:
-                await runner.resume(app_id, "answered", None)
-            except runner.ActionNotAllowed:
-                log.warning("%s answer for %s not applied to the run", ch.name, app_id)
+        move = first or await runner.paused_step(app_id) == "wait_confirmation"
     else:
         await db.save_confirmation_draft(app_id, {**answers, "conflicts": found})
         if turn.escalate:
@@ -527,9 +524,13 @@ async def converse(ch: Channel, text: str, message_id: str | None = None, cv_pro
                 reply = f"{reply.rstrip()} {OFFER_HR}"
         else:  # no candidate to hold an offer: hand over as before
             await db.set_contact_state(app_id, "wants_hr", turn.escalate_reason)
-    if message_id and ch.newer and await ch.newer(message_id):
-        return  # answers are saved; the later message replies to both
-    await _reply(ch, reply, app_id)
+    if not (message_id and ch.newer and await ch.newer(message_id)):  # else the later message replies to both
+        await _reply(ch, reply, app_id)
+    if move:  # after the reply: the next step can write to them at once (the invite), and that comes second
+        try:
+            await runner.resume(app_id, "answered", None)
+        except runner.ActionNotAllowed:
+            log.warning("%s answer for %s not applied to the run", ch.name, app_id)
 
 
 def _why(turn: Turn) -> str:

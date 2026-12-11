@@ -349,14 +349,14 @@ isOneToOne: false
                   ]
                 },"email_messages": {
                   Row: {
-                    "address": string,"application_id": string | null,"at": string,"body": string,"direction": string,"external_id": string | null,"handled_at": string | null,"id": number,"sent_by": string | null,"subject": string | null,"verified": boolean
+                    "address": string,"application_id": string | null,"at": string,"body": string,"direction": string,"external_id": string | null,"handled_at": string | null,"id": number,"sent_by": string | null,"subject": string | null,"verified": boolean,"via": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "address": string,"application_id"?: string | null,"at"?: string,"body": string,"direction": string,"external_id"?: string | null,"handled_at"?: string | null,"id"?: number,"sent_by"?: string | null,"subject"?: string | null,"verified"?: boolean
+                    "address": string,"application_id"?: string | null,"at"?: string,"body": string,"direction": string,"external_id"?: string | null,"handled_at"?: string | null,"id"?: number,"sent_by"?: string | null,"subject"?: string | null,"verified"?: boolean,"via"?: string
                   }
                   Update: {
-                    "address"?: string,"application_id"?: string | null,"at"?: string,"body"?: string,"direction"?: string,"external_id"?: string | null,"handled_at"?: string | null,"id"?: number,"sent_by"?: string | null,"subject"?: string | null,"verified"?: boolean
+                    "address"?: string,"application_id"?: string | null,"at"?: string,"body"?: string,"direction"?: string,"external_id"?: string | null,"handled_at"?: string | null,"id"?: number,"sent_by"?: string | null,"subject"?: string | null,"verified"?: boolean,"via"?: string
                   }
                   Relationships: []
                 },"interview_slots": {

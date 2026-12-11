@@ -52,8 +52,8 @@ async function Conversation({ params }: { params: PageProps<"/applications/[id]/
           <ReplyBox
             applicationId={app.id}
             conversation={conversation}
-            channels={{ whatsapp: !!phone, email: !!email }}
-            initialChannel={lastIn?.channel === "email" ? "email" : "whatsapp"}
+            channels={{ whatsapp: !!phone, email: !!email, web: msgs.some((m) => m.channel === "web" && m.fromCandidate) }}
+            initialChannel={lastIn?.channel ?? "whatsapp"}
             canAct={profileRes.data?.role === "hr"}
             optedOut={!!app.candidates.opted_out_at}
             reason={app.candidates.hr_reason}

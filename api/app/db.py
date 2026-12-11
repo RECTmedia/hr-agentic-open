@@ -904,6 +904,17 @@ async def application_ids_for_email(address: str, stages: tuple[str, ...]) -> li
         return await cur.fetchall()
 
 
+# logged in to the /karir chat: a password, a session, or a message of theirs in the chat
+_KARIR_LOGIN = ("(exists (select 1 from candidate_passwords where email = lower(%(a)s)) "
+                "or exists (select 1 from candidate_sessions where email = lower(%(a)s)) "
+                "or exists (select 1 from email_messages where address = lower(%(a)s) and via = 'web' and direction = 'in'))")
+
+
+async def has_karir_login(address: str) -> bool:
+    async with pool.connection() as conn:
+        return (await (await conn.execute(f"select {_KARIR_LOGIN} as yes", {"a": address})).fetchone())["yes"]
+
+
 async def post_to_karir_chat(address: str, body: str, application_id: str | None, sent_by: str | None = None) -> bool:
     """A follow-up also shown in the /karir chat, for a candidate who has logged in there (a password, a session, or
     a message of theirs in the chat). Skipped when the same text just went into the conversation by email: the chat
@@ -911,10 +922,7 @@ async def post_to_karir_chat(address: str, body: str, application_id: str | None
     async with pool.connection() as conn:
         cur = await conn.execute(
             "insert into email_messages (direction, address, body, application_id, sent_by, via) "
-            "select 'out', lower(%(a)s), %(b)s, %(app)s, %(by)s, 'web' "
-            "where (exists (select 1 from candidate_passwords where email = lower(%(a)s)) "
-            "or exists (select 1 from candidate_sessions where email = lower(%(a)s)) "
-            "or exists (select 1 from email_messages where address = lower(%(a)s) and via = 'web' and direction = 'in')) "
+            f"select 'out', lower(%(a)s), %(b)s, %(app)s, %(by)s, 'web' where {_KARIR_LOGIN} "
             "and not exists (select 1 from email_messages where address = lower(%(a)s) and direction = 'out' "
             "and body = %(b)s and at > now() - interval '5 minutes') returning id",
             {"a": address, "b": body, "app": application_id, "by": sent_by},

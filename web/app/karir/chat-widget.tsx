@@ -38,6 +38,15 @@ async function call<T>(path: string, init: RequestInit = {}, token?: string | nu
   return res.json() as Promise<T>;
 }
 
+// http(s) addresses only (never javascript:), without the sentence's closing punctuation: "isi form https://x/y ."
+const URL_RE = /(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]])/g;
+
+/** The text with its web addresses as links; split() puts each captured URL at an odd index. */
+function linked(text: string) {
+  return text.split(URL_RE).map((part, i) =>
+    i % 2 ? <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="underline text-teal break-all">{part}</a> : part);
+}
+
 const time = (at: string) => new Date(at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
 
 export function ChatWidget() {
@@ -214,7 +223,7 @@ export function ChatWidget() {
               <div key={m.id} className={`max-w-[85%] rounded-lg px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words shadow-sm ${
                 m.direction === "in" ? "self-end bg-[color:var(--teal-tint)]" : "self-start bg-[color:var(--card)]"}`}>
                 {m.hr && m.direction === "out" && <p className="text-xs font-semibold text-teal mb-0.5">Tim HR</p>}
-                {m.body}
+                {linked(m.body)}
                 <span className="block text-right text-[11px] muted mt-0.5 num">{time(m.at)}</span>
               </div>
             ))}

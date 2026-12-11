@@ -8,8 +8,8 @@ export function MessageList({ messages, name }: { messages: Message[]; name: str
       {messages.map((m) => (
         <li key={m.key} className={`max-w-[85%] card p-3 flex flex-col gap-1 ${m.fromCandidate ? "self-start" : "self-end bg-teal-tint"}`}>
           <p className="text-xs muted flex flex-wrap items-center gap-x-1">
-            <span className="ms sm" aria-hidden="true">{m.channel === "whatsapp" ? "chat" : "mail"}</span>
-            {m.channel === "whatsapp" ? "WhatsApp" : "Email"} · {m.fromCandidate ? name : m.fromHr ? "HR" : "Agent Kandidat"} · {formatWhen(m.at)}
+            <span className="ms sm" aria-hidden="true">{{ whatsapp: "chat", email: "mail", web: "forum" }[m.channel]}</span>
+            {{ whatsapp: "WhatsApp", email: "Email", web: "Chat karir" }[m.channel]} · {m.fromCandidate ? name : m.fromHr ? "HR" : "Agent Kandidat"} · {formatWhen(m.at)}
           </p>
           {!m.verified && (
             <span className="chip chip-clay self-start" title="Pengirim belum terverifikasi: bisa jadi bukan kandidat. Agent tidak menanggapinya.">

@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { api, apiMessage } from "@/lib/api";
 
 type Conversation = "agent" | "waiting_hr" | "hr";
-type Channel = "whatsapp" | "email";
+type Channel = "whatsapp" | "email" | "web";
+const LABEL: Record<Channel, string> = { whatsapp: "WhatsApp", email: "Email", web: "Chat karir" };
 
 const STATE: Record<Conversation, { tone: string; icon: string; text: string }> = {
   agent: { tone: "sunk", icon: "smart_toy", text: "Agent HR yang menjawab percakapan ini. Bila Anda membalas, percakapan pindah ke Anda." },
@@ -34,7 +35,7 @@ export function ReplyBox({ applicationId, conversation, channels, initialChannel
   const [busy, setBusy] = useState<"send" | "back" | null>(null);
   const [note, setNote] = useState<{ error: boolean; text: string } | null>(null);
   const state = STATE[conversation];
-  const reachable = channels.whatsapp || channels.email;
+  const reachable = channels.whatsapp || channels.email || channels.web;
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
@@ -44,7 +45,7 @@ export function ReplyBox({ applicationId, conversation, channels, initialChannel
     try {
       await api(`/applications/${applicationId}/reply`, { method: "POST", body: JSON.stringify({ channel, text: text.trim() }) });
       setText("");
-      setNote({ error: false, text: `Terkirim lewat ${channel === "whatsapp" ? "WhatsApp" : "email"}.` });
+      setNote({ error: false, text: `Terkirim lewat ${LABEL[channel]}.` });
       router.refresh();
     } catch (err) {
       setNote({ error: true, text: apiMessage(err) });
@@ -91,11 +92,11 @@ export function ReplyBox({ applicationId, conversation, channels, initialChannel
           <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
             <legend className="sr-only">Kirim lewat</legend>
             <span className="muted" aria-hidden="true">Kirim lewat</span>
-            {(["whatsapp", "email"] as const).map((c) => (
+            {(["whatsapp", "email", "web"] as const).map((c) => (
               <label key={c} className={`flex items-center gap-1.5 min-h-10 ${channels[c] ? "" : "muted"}`}>
                 <input type="radio" name="channel" value={c} checked={channel === c} disabled={!channels[c]} onChange={() => setChannel(c)} />
-                {c === "whatsapp" ? "WhatsApp" : "Email"}
-                {!channels[c] && <span className="text-xs">(tidak ada)</span>}
+                {LABEL[c]}
+                {!channels[c] && <span className="text-xs">{c === "web" ? "(belum pernah masuk)" : "(tidak ada)"}</span>}
               </label>
             ))}
           </fieldset>

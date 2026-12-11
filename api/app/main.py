@@ -944,7 +944,7 @@ async def act(application_id: UUID, body: ActionIn, user: User = Depends(current
 
 
 class ReplyIn(BaseModel):
-    channel: Literal["whatsapp", "email"]
+    channel: Literal["whatsapp", "email", "web"]  # web: the candidate's /karir chat
     text: str = Field(min_length=1, max_length=2000)
 
 
@@ -960,6 +960,10 @@ async def hr_reply(application_id: UUID, body: ReplyIn, _: User = Depends(requir
             if not notify.can_whatsapp(application):
                 raise HTTPException(409, "Kandidat tidak punya nomor WhatsApp, atau WhatsApp belum diatur")
             await whatsapp.send_text(application["phone_e164"], text, app_id, sent_by="hr")
+        elif body.channel == "web":
+            if not (email.is_valid_address(application.get("email")) and await db.has_karir_login(application["email"])):
+                raise HTTPException(409, "Kandidat belum pernah masuk ke chat di halaman karier")
+            await db.log_email("out", application["email"], text, app_id, sent_by="hr", via="web")
         else:
             if not email.is_valid_address(application.get("email")):
                 raise HTTPException(409, "Kandidat tidak punya alamat email")
